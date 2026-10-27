@@ -61,6 +61,7 @@ fun VaultScreen(
     allowScreenshots: Boolean,
     onAllowScreenshotsChange: (Boolean) -> Unit,
     onAddPhotos: (onFinished: () -> Unit) -> Unit,
+    onExport: (VaultRepository.Entry) -> Unit,
     onLock: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -91,6 +92,7 @@ fun VaultScreen(
             repository = repository,
             entry = entry,
             onClose = { viewing = null },
+            onExport = { onExport(entry) },
             onDelete = { pendingDelete = entry },
         )
         return

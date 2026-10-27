@@ -52,6 +52,7 @@ fun ViewerScreen(
     repository: VaultRepository,
     entry: VaultRepository.Entry,
     onClose: () -> Unit,
+    onExport: () -> Unit,
     onDelete: () -> Unit,
 ) {
     var bitmap by remember(entry.id) { mutableStateOf<android.graphics.Bitmap?>(null) }
@@ -91,12 +92,7 @@ fun ViewerScreen(
         ) {
             TextButton(onClick = onClose) { Text("BACK", color = Accent, fontSize = 12.sp) }
             Spacer(Modifier.weight(1f))
-            Text(
-                "${entry.width} x ${entry.height}",
-                color = Muted,
-                fontSize = 11.sp,
-            )
-            Spacer(Modifier.weight(1f))
+            TextButton(onClick = onExport) { Text("SAVE OUT", color = Accent, fontSize = 12.sp) }
             TextButton(onClick = onDelete) { Text("DELETE", color = Danger, fontSize = 12.sp) }
         }
 
@@ -141,7 +137,7 @@ fun ViewerScreen(
         }
 
         Text(
-            entry.displayName,
+            "${entry.displayName}   ${entry.width} x ${entry.height}",
             color = Muted,
             fontSize = 11.sp,
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),

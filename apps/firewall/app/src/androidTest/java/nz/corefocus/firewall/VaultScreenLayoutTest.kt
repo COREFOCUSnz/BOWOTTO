@@ -68,6 +68,7 @@ class VaultScreenLayoutTest {
                     allowScreenshots = true,
                     onAllowScreenshotsChange = {},
                     onAddPhotos = {},
+                    onExport = {},
                     onLock = {},
                 )
             }

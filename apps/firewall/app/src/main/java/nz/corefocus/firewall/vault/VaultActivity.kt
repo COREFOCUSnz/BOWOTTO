@@ -34,6 +34,9 @@ class VaultActivity : ComponentActivity() {
 
     private var onImportFinished: (() -> Unit)? = null
 
+    /** Which entry SAVE OUT was pressed on, while the file picker is up. */
+    private var pendingExport: VaultRepository.Entry? = null
+
     private val pickPhotos = registerForActivityResult(
         ActivityResultContracts.PickMultipleVisualMedia(MAX_PER_IMPORT),
     ) { uris ->
@@ -45,6 +48,24 @@ class VaultActivity : ComponentActivity() {
         } else {
             importAll(uris)
         }
+    }
+
+    // Storage Access Framework, not a write into Gallery. MediaStore would
+    // need WRITE_EXTERNAL_STORAGE below API 29 - a permission this app does
+    // not hold and whose arrival CI treats as a build failure. CreateDocument
+    // needs none on any version, and the owner picks the destination, so the
+    // bytes go straight there with no plaintext temp file in between.
+    private val saveOut = registerForActivityResult(
+        ActivityResultContracts.CreateDocument("image/jpeg"),
+    ) { destination ->
+        val entry = pendingExport
+        pendingExport = null
+
+        if (destination == null || entry == null) {
+            // Cancelled the picker. Nothing to say and nothing to clean up.
+            return@registerForActivityResult
+        }
+        writeExport(entry, destination)
     }
 
     private val confirmOriginalDelete = registerForActivityResult(
@@ -83,6 +104,14 @@ class VaultActivity : ComponentActivity() {
                         settings.allowScreenshots = allowed
                         // Takes effect now rather than on the next unlock.
                         screenPrivacy.refresh()
+                    },
+                    onExport = { entry ->
+                        pendingExport = entry
+                        // Same reason as the photo picker: the file picker is
+                        // another app, so without this the vault locks itself
+                        // behind the owner's back mid-export.
+                        VaultSession.allowBriefAbsence()
+                        saveOut.launch(repository.suggestedFileNameFor(entry.id))
                     },
                     onAddPhotos = { onFinished ->
                         onImportFinished = onFinished
@@ -134,6 +163,28 @@ class VaultActivity : ComponentActivity() {
             }
             toast("Added $imported to the vault")
             offerToDeleteOriginals(uris)
+        }
+    }
+
+    private fun writeExport(entry: VaultRepository.Entry, destination: Uri) {
+        lifecycleScope.launch {
+            val written = withContext(Dispatchers.IO) {
+                try {
+                    contentResolver.openOutputStream(destination)?.use { out ->
+                        repository.exportTo(entry.id, out)
+                    } ?: false
+                } catch (e: Exception) {
+                    Log.w(TAG, "export failed", e)
+                    false
+                }
+            }
+            toast(
+                if (written) {
+                    "Saved. That copy is not encrypted."
+                } else {
+                    "Could not save that photo"
+                },
+            )
         }
     }
 

@@ -63,6 +63,27 @@ while screen capture is enabled, anything the *owner* screenshots leaves the
 vault and lands in Gallery as an ordinary unencrypted JPEG, where the whole
 point of the app no longer applies to it.
 
+**Getting photos back out.** SAVE OUT in the viewer writes the stored photo
+to wherever you choose, through the system file picker. It uses the Storage
+Access Framework rather than writing into Gallery, because a MediaStore write
+below API 29 would need `WRITE_EXTERNAL_STORAGE` — a permission this app does
+not hold and whose appearance fails the build. Nothing is written to a temp
+file on the way; the bytes go from the decrypted section straight to the
+destination stream.
+
+Be clear about what an export is: an ordinary, unencrypted JPEG sitting
+outside the vault. That is the point of it, and it is also the moment the
+vault stops protecting that copy. Same trade as a screenshot — except a
+screenshot costs about nine tenths of the resolution, since a phone screen is
+roughly 1080 wide with the photo letterboxed inside it, against 3072 stored.
+
+What comes out is what is stored, not what went in: the long edge was capped
+at 3072px and the file re-encoded at quality 92 on import, and that is not
+reversible. Export hands over those stored bytes verbatim rather than
+decoding and recompressing, so it costs no further quality — there is a test
+asserting byte-for-byte equality across two exports precisely to keep it that
+way.
+
 **Auto-lock.** The key is dropped from memory when the app leaves the screen —
 no timer. The one exception is a two-minute grace window while the system photo
 picker is in front, because the picker is another app and the vault would

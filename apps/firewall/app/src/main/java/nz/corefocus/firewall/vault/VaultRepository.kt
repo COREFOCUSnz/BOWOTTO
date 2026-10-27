@@ -7,6 +7,7 @@ import android.net.Uri
 import android.util.Log
 import java.io.File
 import java.io.IOException
+import java.io.OutputStream
 import java.io.RandomAccessFile
 import java.util.UUID
 import javax.crypto.SecretKey
@@ -69,6 +70,46 @@ class VaultRepository(context: Context, private val key: SecretKey) {
 
     fun image(id: String): Bitmap? = read(id) { raf, header ->
         VaultFormat.readImage(raf, key, header).toBitmap()
+    }
+
+    /**
+     * Writes one photo out of the vault, into a stream the caller opened.
+     *
+     * Deliberately the stored bytes, verbatim - no decode to a Bitmap and
+     * recompress on the way out. The stored JPEG already cost one generation
+     * of quality at import; re-encoding it here would spend a second one for
+     * nothing, and the file would be larger for being worse.
+     *
+     * Note what this means: the result is an ordinary, unencrypted JPEG
+     * wherever the caller pointed it. That is the whole point of exporting,
+     * and it is also the moment the vault stops protecting that copy.
+     */
+    fun exportTo(id: String, destination: OutputStream): Boolean {
+        val bytes = read(id) { raf, header -> VaultFormat.readImage(raf, key, header) }
+            ?: return false
+        return try {
+            destination.write(bytes)
+            destination.flush()
+            true
+        } catch (e: Exception) {
+            Log.w(TAG, "could not write the export", e)
+            false
+        }
+    }
+
+    /**
+     * A filename to suggest when saving [id] out. The stored name where there
+     * is one, always ending .jpg, because that is what the bytes are whatever
+     * the original was called.
+     */
+    fun suggestedFileNameFor(id: String): String {
+        val stored = list().firstOrNull { it.id == id }?.displayName?.trim()
+        val base = stored
+            ?.substringBeforeLast('.')
+            ?.takeIf { it.isNotEmpty() }
+            ?.replace(Regex("[^A-Za-z0-9 ._-]"), "_")
+            ?: "photo"
+        return "$base.jpg"
     }
 
     /**

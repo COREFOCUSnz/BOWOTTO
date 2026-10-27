@@ -23,6 +23,8 @@ you handed it to. Firewall is built for that, not for a forensics lab.
   system dialog. The vault copy stays until you delete it from inside the vault
   — the two deletions are separate, on purpose.
 - The vault locks itself the moment the app leaves the screen.
+- **SAVE OUT** in the viewer writes a photo back out to wherever you pick, at
+  the full stored resolution. That copy is a plain unencrypted JPEG.
 - Screenshots work inside the app. The task switcher still shows nothing, and a
   switch in the vault turns screen capture back off if you want that.
 
@@ -75,6 +77,9 @@ covering the three areas the unit suite structurally cannot reach:
 - **`ImportTest`** — a real image file in and real bitmaps out, the long-edge
   cap, a non-image source refused, the file on disk not opening as a JPEG, and
   GPS/make/model/capture-date absent from what comes back out.
+- **`ExportTest`** — a photo comes back out as a usable JPEG at full stored
+  size, and byte-identically across two exports, which is what pins export to
+  handing over the stored bytes rather than recompressing them.
 
 These exist because all three bugs that ever reached a phone were in code no
 desktop test could execute — see [docs/SECURITY.md](docs/SECURITY.md). CI runs
