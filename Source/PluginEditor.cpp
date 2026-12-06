@@ -3,10 +3,35 @@
 using namespace BowottoColours;
 
 //==============================================================================
+// One spec for every knob label on the face, main page and pedal panel alike.
+// Before this existed the MAIN labels were 11.5 pt and the pedal labels 10.5 pt
+// with no tracking on either — two type specs for one role (family audit,
+// 10 Oct 2026). Tracking 1.2 is the family's small-label value: enough to read
+// as engraved at four or five characters without pulling a word apart.
+// NB function-local static, not a file-scope object: a juce::Font constructed
+// at static-init time runs before ScopedJuceInitialiser_GUI and aborts in the
+// typeface cache ("mutex lock failed") before main() — BowottoSnapshot found it
+// on the first render after this constant was added.
+static const juce::Font& knobLabelFont()
+{
+    static const juce::Font f { juce::FontOptions (11.0f, juce::Font::bold) };
+    return f;
+}
+
+static constexpr float   kKnobLabelTracking = 1.2f;
+
+// The footer strip's height. The family paints no footer FILL — the Toa and the
+// Vulture both declare a `footer` colour and never use it (grep -c = 0 in both);
+// what they actually draw is bare chassis plus an accent hairline at the footer
+// line. 26 px is the band Bowotto used to fill, kept so nothing above it moves.
+static constexpr float   kFooterH = 26.0f;
+
+//==============================================================================
 BowottoLookAndFeel::BowottoLookAndFeel()
 {
     setColour (juce::Slider::textBoxTextColourId,       text.withAlpha (0.85f));
     setColour (juce::Slider::textBoxOutlineColourId,    juce::Colours::transparentBlack);
+    setColour (juce::Slider::textBoxBackgroundColourId, juce::Colours::transparentBlack);
     setColour (juce::Label::textColourId,               text);
     setColour (juce::ComboBox::textColourId,            text);
     setColour (juce::ComboBox::backgroundColourId,      juce::Colour (0xff141519));
@@ -29,20 +54,24 @@ void BowottoLookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int 
 
     const auto  bounds = juce::Rectangle<int> (x, y, w, h).toFloat();
     const auto  centre = bounds.getCentre();
-    const float knobR  = juce::jmin (bounds.getWidth(), bounds.getHeight()) * 0.5f - 12.0f;
-    const float arcR   = knobR + 6.0f;
+    // VARIANT A — pure port of THE TOA's v1.9.1 thin ring (the-toa:213-215,
+    // 228-300), unchanged knob boxes. knobR loses 5 px per knob.
+    const float knobR  = juce::jmin (bounds.getWidth(), bounds.getHeight()) * 0.5f - 17.0f;
+    const float arcR   = knobR + 7.0f;
     const float angle  = startAngle + pos * (endAngle - startAngle);
 
     if (knobR <= 4.0f)
         return;
 
+    const float u = knobR / 31.0f;
+
     juce::Path back;
     back.addCentredArc (centre.x, centre.y, arcR, arcR, 0.0f, startAngle, endAngle, true);
     g.setColour (juce::Colour (0xff0c0c0e));
-    g.strokePath (back, juce::PathStrokeType (5.0f, juce::PathStrokeType::curved,
+    g.strokePath (back, juce::PathStrokeType (2.6f, juce::PathStrokeType::curved,
                                               juce::PathStrokeType::rounded));
     g.setColour (accent.withAlpha (0.14f));
-    g.strokePath (back, juce::PathStrokeType (7.0f, juce::PathStrokeType::curved,
+    g.strokePath (back, juce::PathStrokeType (4.0f, juce::PathStrokeType::curved,
                                               juce::PathStrokeType::rounded));
 
     if (std::abs (angle - startAngle) > 0.012f)
@@ -51,42 +80,41 @@ void BowottoLookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int 
         value.addCentredArc (centre.x, centre.y, arcR, arcR, 0.0f, startAngle, angle, true);
 
         g.setColour (accent.withAlpha (0.18f));
-        g.strokePath (value, juce::PathStrokeType (12.0f, juce::PathStrokeType::curved,
-                                                   juce::PathStrokeType::rounded));
-        g.setColour (accent.withAlpha (0.45f));
         g.strokePath (value, juce::PathStrokeType (7.0f, juce::PathStrokeType::curved,
                                                    juce::PathStrokeType::rounded));
+        g.setColour (accent.withAlpha (0.45f));
+        g.strokePath (value, juce::PathStrokeType (4.0f, juce::PathStrokeType::curved,
+                                                   juce::PathStrokeType::rounded));
         g.setColour (accent);
-        g.strokePath (value, juce::PathStrokeType (3.2f, juce::PathStrokeType::curved,
+        g.strokePath (value, juce::PathStrokeType (1.8f, juce::PathStrokeType::curved,
                                                    juce::PathStrokeType::rounded));
         g.setColour (juce::Colours::white.withAlpha (0.55f));
-        g.strokePath (value, juce::PathStrokeType (1.1f, juce::PathStrokeType::curved,
+        g.strokePath (value, juce::PathStrokeType (0.7f, juce::PathStrokeType::curved,
                                                    juce::PathStrokeType::rounded));
     }
 
     const auto dish = juce::Rectangle<float> (knobR * 2.0f, knobR * 2.0f).withCentre (centre);
     g.setColour (juce::Colours::black.withAlpha (0.6f));
-    g.fillEllipse (dish.translated (0.0f, 2.5f).expanded (1.2f));
+    g.fillEllipse (dish.translated (0.0f, 3.0f).expanded (1.5f));
 
     g.setGradientFill (juce::ColourGradient (juce::Colour (0xff54575e), centre.x, centre.y - knobR,
                                              juce::Colour (0xff232429), centre.x, centre.y + knobR, false));
     g.fillEllipse (dish);
     g.setColour (juce::Colour (0xff0a0a0c));
-    g.drawEllipse (dish, 1.2f);
+    g.drawEllipse (dish, 1.5f);
 
-    // Knurled rim.
-    for (float deg = 0.0f; deg < 360.0f; deg += 4.5f)
+    for (float deg = 0.0f; deg < 360.0f; deg += 3.6f)
     {
         const float a  = juce::degreesToRadians (deg);
         const float s  = std::sin (a), c = std::cos (a);
         const float sh = 0.10f + 0.16f * std::abs (std::sin (a - 0.7f));
 
         g.setColour (juce::Colours::white.withAlpha (sh));
-        g.drawLine (centre.x + s * (knobR - 7.0f), centre.y - c * (knobR - 7.0f),
-                    centre.x + s * (knobR - 0.5f), centre.y - c * (knobR - 0.5f), 1.0f);
+        g.drawLine (centre.x + s * (knobR - 10.5f * u), centre.y - c * (knobR - 10.5f * u),
+                    centre.x + s * (knobR -  0.5f * u), centre.y - c * (knobR -  0.5f * u), 1.1f * u);
     }
 
-    const float faceR = knobR - 7.5f;
+    const float faceR = knobR - 11.0f * u;
     const auto  face  = juce::Rectangle<float> (faceR * 2.0f, faceR * 2.0f).withCentre (centre);
 
     juce::ColourGradient fg (juce::Colour (0xff63666e),
@@ -98,21 +126,39 @@ void BowottoLookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int 
     g.setColour (juce::Colour (0xff0e0f12));
     g.drawEllipse (face, 1.0f);
 
+    if (slider.getComponentID() == "morph")
+    {
+        // The hero knob: a small pointer line on the edge instead of an
+        // arrowhead reads cleaner at this size (Corey, 16 Nov 2026).
+        juce::Path tick;
+        tick.startNewSubPath (0.0f, -knobR +  3.0f * u);
+        tick.lineTo          (0.0f, -knobR + 15.0f * u);
+        tick.applyTransform (juce::AffineTransform::rotation (angle).translated (centre));
+
+        g.setColour (accent.withAlpha (0.45f));
+        g.strokePath (tick, juce::PathStrokeType (3.4f * u, juce::PathStrokeType::curved,
+                                                   juce::PathStrokeType::rounded));
+        g.setColour (juce::Colours::white.withAlpha (0.85f));
+        g.strokePath (tick, juce::PathStrokeType (1.6f * u, juce::PathStrokeType::curved,
+                                                   juce::PathStrokeType::rounded));
+        return;
+    }
+
     juce::Path arrow;
-    arrow.startNewSubPath ( 0.0f, -knobR + 6.0f);
-    arrow.lineTo          ( 5.5f, -knobR + 17.5f);
-    arrow.lineTo          ( 0.0f, -knobR + 14.5f);
-    arrow.lineTo          (-5.5f, -knobR + 17.5f);
+    arrow.startNewSubPath ( 0.0f,     -knobR + 10.0f * u);
+    arrow.lineTo          ( 8.5f * u, -knobR + 27.0f * u);
+    arrow.lineTo          ( 0.0f,     -knobR + 22.5f * u);
+    arrow.lineTo          (-8.5f * u, -knobR + 27.0f * u);
     arrow.closeSubPath();
     arrow.applyTransform (juce::AffineTransform::rotation (angle).translated (centre));
 
     g.setColour (accent.withAlpha (0.40f));
-    g.strokePath (arrow, juce::PathStrokeType (4.0f, juce::PathStrokeType::curved,
+    g.strokePath (arrow, juce::PathStrokeType (5.0f * u, juce::PathStrokeType::curved,
                                                juce::PathStrokeType::rounded));
     g.setColour (accent);
     g.fillPath (arrow);
     g.setColour (juce::Colours::white.withAlpha (0.75f));
-    g.strokePath (arrow, juce::PathStrokeType (0.7f, juce::PathStrokeType::curved,
+    g.strokePath (arrow, juce::PathStrokeType (0.8f * u, juce::PathStrokeType::curved,
                                                juce::PathStrokeType::rounded));
 }
 
@@ -382,15 +428,17 @@ void TabDisplay::paint (juce::Graphics& g)
 
     // Knob labels (RATE / DEPTH / MIX / TIME / FEED / SIZE) — skip whichever
     // slot SYNC has swapped for a division combo box.
-    g.setFont (juce::Font (juce::FontOptions (10.5f, juce::Font::bold)));
     for (auto& [comp, label] : knobLabels)
     {
         if (! comp->isVisible())
             continue;
         const auto b = comp->getBounds();
         g.setColour (dimText);
-        g.drawText (label, b.getX() - 10, b.getBottom() - 2, b.getWidth() + 20, 14,
-                    juce::Justification::centred);
+        TheBowottoAudioProcessorEditor::drawTrackedCentred (
+            g, label, knobLabelFont(),
+            juce::Rectangle<float> ((float) b.getX() - 10.0f, (float) b.getBottom() - 2.0f,
+                                    (float) b.getWidth() + 20.0f, 14.0f),
+            kKnobLabelTracking);
     }
 
     // Glass sheen across the top of the well.
@@ -414,6 +462,7 @@ TheBowottoAudioProcessorEditor::TheBowottoAudioProcessorEditor (TheBowottoAudioP
     addKnob (scoop,    "scoop",   "SCOOP",   amber);
     addKnob (gain,     "gain",    "GAIN",    amber);
     addKnob (morph,    "morph",   "MORPH",   amber);
+    morph.setComponentID ("morph");   // the hero knob gets a different pointer, see drawRotarySlider
     addKnob (gateKnob, "gate",    "GATE",    amber);
     addKnob (swell,    "swell",   "SWELL",   violet);
     addKnob (force,    "force",   "BOW",     violet);
@@ -537,6 +586,51 @@ void TheBowottoAudioProcessorEditor::mouseDown (const juce::MouseEvent& e)
 }
 
 //==============================================================================
+// Family letterspacing. Verbatim from THE TOA (PluginEditor.cpp:2319-2344) and
+// THE VULTURE (:1160-1180) — the house type rule is tracked uppercase, and
+// JUCE's drawText has no letter-spacing, so tracked strings are drawn glyph by
+// glyph. Tracking values in use across the family: 1.5 (brand), 12.5
+// (PRODUCTIONS), 2.0-3.0 (product name), 2.6 (the 12 pt engine caption).
+float TheBowottoAudioProcessorEditor::trackedWidth (const juce::String& text,
+                                                    const juce::Font& font, float tracking)
+{
+    float total = 0.0f;
+
+    for (auto character : text)
+        total += juce::GlyphArrangement::getStringWidth (font, juce::String::charToString (character))
+               + tracking;
+
+    return juce::jmax (0.0f, total - tracking);
+}
+
+void TheBowottoAudioProcessorEditor::drawTracked (juce::Graphics& g, const juce::String& text,
+                                                  const juce::Font& font, float x, float baselineY,
+                                                  float tracking)
+{
+    g.setFont (font);
+    float cursor = x;
+
+    for (auto character : text)
+    {
+        const auto glyph = juce::String::charToString (character);
+        g.drawSingleLineText (glyph, juce::roundToInt (cursor), juce::roundToInt (baselineY));
+        cursor += juce::GlyphArrangement::getStringWidth (font, glyph) + tracking;
+    }
+}
+
+void TheBowottoAudioProcessorEditor::drawTrackedCentred (juce::Graphics& g, const juce::String& text,
+                                                         const juce::Font& font,
+                                                         juce::Rectangle<float> area, float tracking)
+{
+    const float x = area.getCentreX() - trackedWidth (text, font, tracking) * 0.5f;
+    // Same vertical centring JUCE's drawText uses: centre the ascent/descent
+    // box in the rect, then draw from the baseline.
+    const float baseline = area.getCentreY() + (font.getAscent() - font.getDescent()) * 0.5f;
+
+    drawTracked (g, text, font, x, baseline, tracking);
+}
+
+//==============================================================================
 juce::Image TheBowottoAudioProcessorEditor::renderBrushedTexture (int width, int height)
 {
     juce::Image img (juce::Image::ARGB, juce::jmax (1, width), juce::jmax (1, height), true);
@@ -561,22 +655,53 @@ juce::Image TheBowottoAudioProcessorEditor::renderBrushedTexture (int width, int
 void TheBowottoAudioProcessorEditor::drawScrew (juce::Graphics& g, juce::Point<float> centre,
                                                 float angleDegrees)
 {
-    const float r = 6.5f;
-    const auto rect = juce::Rectangle<float> (r * 2.0f, r * 2.0f).withCentre (centre);
+    // Verbatim from THE TOA (PluginEditor.cpp:2400-2423). What Bowotto had
+    // drifted on, value by value: shadow alpha 0.5 -> 0.85 and offset 1.5 -> 1.0
+    // (a tighter, darker contact shadow); gradient end 0xff2a2b30 -> 0xff1b1c20
+    // and its focus (cx + r, cy + r) -> (cx, cy + r), so the fall-off runs
+    // straight down instead of diagonally; the missing 0.55 -> 0xff3a3c42 mid
+    // stop, which is what gives the head its machined shoulder; no outline ring
+    // (Bowotto drew 0xff0c0c0e at 1 px, which flattened the head into a disc);
+    // slot 1.8 px / 0xff101114 -> 1.6 px / 0xff111214.
+    const float r    = 6.5f;
+    const auto  rect = juce::Rectangle<float> (r * 2.0f, r * 2.0f).withCentre (centre);
 
-    g.setColour (juce::Colours::black.withAlpha (0.5f));
-    g.fillEllipse (rect.translated (0.0f, 1.5f));
-    g.setGradientFill (juce::ColourGradient (juce::Colour (0xff6a6d74),
-                                             centre.x - r * 0.35f, centre.y - r * 0.4f,
-                                             juce::Colour (0xff2a2b30), centre.x + r, centre.y + r, true));
+    g.setColour (juce::Colours::black.withAlpha (0.85f));
+    g.fillEllipse (rect.translated (0.0f, 1.0f));
+
+    juce::ColourGradient grad (juce::Colour (0xff6a6d74), centre.x - r * 0.35f, centre.y - r * 0.4f,
+                               juce::Colour (0xff1b1c20), centre.x, centre.y + r, true);
+    grad.addColour (0.55, juce::Colour (0xff3a3c42));
+    g.setGradientFill (grad);
     g.fillEllipse (rect);
-    g.setColour (juce::Colour (0xff0c0c0e));
-    g.drawEllipse (rect, 1.0f);
 
-    const float a = juce::degreesToRadians (angleDegrees);
-    const float dx = std::cos (a) * (r - 2.0f), dy = std::sin (a) * (r - 2.0f);
-    g.setColour (juce::Colour (0xff101114));
-    g.drawLine (centre.x - dx, centre.y - dy, centre.x + dx, centre.y + dy, 1.8f);
+    const float a  = juce::degreesToRadians (angleDegrees);
+    const float dx = std::cos (a) * (r - 2.0f);
+    const float dy = std::sin (a) * (r - 2.0f);
+
+    g.setColour (juce::Colour (0xff111214));
+    g.drawLine (centre.x - dx, centre.y - dy, centre.x + dx, centre.y + dy, 1.6f);
+}
+
+//==============================================================================
+// The family's three-layer recess, from THE TOA (PluginEditor.cpp:2744-2752):
+// an outer steel lip, a near-black well, then a 1 px highlight on the well's
+// edge. It is what makes a display look sunk into the panel instead of printed
+// on it. The Toa's inner element is radius 4 and its two bezel layers are
+// radius 6 and 7 — i.e. inner+2 at expanded(3) and inner+3 at expanded(5) — so
+// the radii here follow Bowotto's own radius 8 glass rather than copying 6/7,
+// which on an r8 element would push the bezel's corners inside the thing it
+// frames.
+void TheBowottoAudioProcessorEditor::drawRecessBezel (juce::Graphics& g,
+                                                      juce::Rectangle<float> inner,
+                                                      float innerRadius)
+{
+    g.setColour (juce::Colour (0xff2a2a30));
+    g.fillRoundedRectangle (inner.expanded (5.0f), innerRadius + 3.0f);
+    g.setColour (displayBg);
+    g.fillRoundedRectangle (inner.expanded (3.0f), innerRadius + 2.0f);
+    g.setColour (juce::Colour (0xff34343a));
+    g.drawRoundedRectangle (inner.expanded (3.0f), innerRadius + 2.0f, 1.0f);
 }
 
 //==============================================================================
@@ -591,7 +716,8 @@ void TheBowottoAudioProcessorEditor::paintTunerRibbon (juce::Graphics& g, juce::
     const bool inTune   = haveNote && std::abs (tunerCents) <= 5.0f;
     const auto green    = juce::Colour (0xff3ddc6a);
 
-    // Glass strip background.
+    // Glass strip background, in the family's recessed housing.
+    drawRecessBezel (g, area, 8.0f);
     g.setColour (juce::Colours::black.withAlpha (0.5f));
     g.fillRoundedRectangle (area.translated (0.0f, 2.0f), 8.0f);
     g.setGradientFill (juce::ColourGradient (glassTop, area.getX(), area.getY(),
@@ -711,10 +837,11 @@ void TheBowottoAudioProcessorEditor::paint (juce::Graphics& g)
     }
 
     // --- corner screws -------------------------------------------------------
-    drawScrew (g, { 20.0f, 20.0f },      35.0f);
-    drawScrew (g, { w - 20.0f, 20.0f },  70.0f);
-    drawScrew (g, { 20.0f, h - 20.0f }, 110.0f);
-    drawScrew (g, { w - 20.0f, h - 20.0f }, 20.0f);
+    // 21, not 20 — the family's inset (the-toa:2766-2769, the-vulture).
+    drawScrew (g, { 21.0f,     21.0f },      35.0f);
+    drawScrew (g, { w - 21.0f, 21.0f },      70.0f);
+    drawScrew (g, { 21.0f,     h - 21.0f }, 110.0f);
+    drawScrew (g, { w - 21.0f, h - 21.0f },  20.0f);
 
     // --- branding ------------------------------------------------------------
     g.setFont (juce::Font (juce::FontOptions (34.0f, juce::Font::bold)));
@@ -737,48 +864,62 @@ void TheBowottoAudioProcessorEditor::paint (juce::Graphics& g)
         g.drawText (t2, (int) (x0 + w1), (int) y0, 200, (int) ht, juce::Justification::left);
     }
 
-    g.setColour (dimText);
-    g.setFont (juce::Font (juce::FontOptions (11.0f)));
-    g.drawText ("CORE FOCUS PRODUCTIONS   |   FUZZ INTO STRINGS",
-                44, 52, 500, 14, juce::Justification::left);
+    // Caption line — same role as the Toa/Vulture "| GUITAR AMPLIFICATION
+    // ENGINE" sub-line, so the same tracking (2.6) and the same drawTracked
+    // path rather than a plain drawText.
+    {
+        const juce::Font captionFont { juce::FontOptions (11.0f, juce::Font::plain) };
+        g.setColour (dimText);
+        drawTracked (g, "CORE FOCUS PRODUCTIONS   |   FUZZ INTO STRINGS", captionFont,
+                     44.0f, 52.0f + captionFont.getAscent(), 2.6f);
+    }
 
     // Header rule: amber fading into violet, left to right.
     juce::ColourGradient rule (amber, 42.0f, 0.0f, violet, w - 42.0f, 0.0f, false);
     g.setGradientFill (rule);
     g.fillRect (juce::Rectangle<float> (42.0f, 72.0f, w - 84.0f, 1.6f));
 
-    g.setColour (gold.withAlpha (0.8f));
-    g.setFont (juce::Font (juce::FontOptions (11.0f)));
-    g.drawText ("v0.4.0", (int) w - 100, 20, 64, 16, juce::Justification::right);
 
     // --- the two top view tabs: MAIN / PEDALS --------------------------------
     {
         static const char* viewNames[] = { "MAIN", "PEDALS" };
 
+        // Dark ground with a lit accent, both tabs, lit state carried by the
+        // outline and the text — not by inverting the fill. The old active tab
+        // was a gold SLAB with black text (modal #ae8d51, rel-lum 0.286,
+        // 6.07:1 on the chassis), i.e. 2.2x the luminance of the Toa's active
+        // tab (#1b5cda, 0.129) and brighter than the hero MORPH knob. One
+        // accent for both tabs, and it is violet: the catalogue of record
+        // (corefocus-plugins-page/index.html) declares Bowotto as #7B5CFF.
+        // Gold is the star-engraving colour, not an accent.
+        const juce::Font tabFont { juce::FontOptions (12.0f, juce::Font::bold) };
+
         for (int i = 0; i < kNumViews; ++i)
         {
             const auto r = viewTabBounds[(size_t) i];
             const bool active = i == currentView;
-            const auto accent = i == 0 ? gold : amber;
+
+            g.setColour (displayBg);
+            g.fillRoundedRectangle (r, 4.0f);
+            g.setColour (violet.withAlpha (active ? 0.95f : 0.30f));
+            g.drawRoundedRectangle (r.reduced (active ? 0.0f : 0.5f), 4.0f, active ? 1.3f : 1.0f);
 
             if (active)
             {
-                g.setColour (accent.withAlpha (0.85f));
+                // A lit tab reads as lit from a faint wash inside the frame,
+                // the same way the stomp toggles do (drawToggleButton:141).
+                g.setColour (violet.withAlpha (0.12f));
                 g.fillRoundedRectangle (r, 4.0f);
-                g.setColour (accent);
-                g.drawRoundedRectangle (r, 4.0f, 1.3f);
-            }
-            else
-            {
-                g.setColour (juce::Colour (0xff0c0c10));
-                g.fillRoundedRectangle (r, 4.0f);
-                g.setColour (accent.withAlpha (0.35f));
-                g.drawRoundedRectangle (r.reduced (0.5f), 4.0f, 1.0f);
             }
 
-            g.setFont (juce::Font (juce::FontOptions (12.0f, juce::Font::bold)));
-            g.setColour (active ? juce::Colours::black.withAlpha (0.85f) : dimText);
-            g.drawText (viewNames[i], r, juce::Justification::centred);
+            // The inactive label has to step DOWN in luminance, not just in
+            // hue: violet #b069ff is rel-lum 0.266 and dimText #8e8e97 is
+            // 0.258, so accent-vs-dimText alone left the two tabs 14% apart in
+            // mean luminance and neither read as the selected one. At 0.65 the
+            // inactive label blends to #67656c (rel-lum 0.139) — a 1.9x step,
+            // and still 4.0:1 on displayBg at 12 pt bold.
+            g.setColour (active ? violet : dimText.withAlpha (0.65f));
+            drawTrackedCentred (g, viewNames[i], tabFont, r, 1.6f);
         }
     }
 
@@ -787,11 +928,15 @@ void TheBowottoAudioProcessorEditor::paint (juce::Graphics& g)
     {
         auto heading = [&] (const juce::String& t, float cx, float yy, juce::Colour c)
         {
-            g.setFont (juce::Font (juce::FontOptions (14.0f, juce::Font::bold)));
+            // Tracked at 3.0, the family's product-name value — a section
+            // heading is the same typographic role at a smaller size.
+            const juce::Font headFont { juce::FontOptions (14.0f, juce::Font::bold) };
+            const juce::Rectangle<float> box (cx - 100.0f, yy, 200.0f, 18.0f);
+
             g.setColour (c.withAlpha (0.25f));
-            g.drawText (t, (int) (cx - 100.0f), (int) yy + 1, 200, 18, juce::Justification::centred);
+            drawTrackedCentred (g, t, headFont, box.translated (0.0f, 1.0f), 3.0f);
             g.setColour (c);
-            g.drawText (t, (int) (cx - 100.0f), (int) yy, 200, 18, juce::Justification::centred);
+            drawTrackedCentred (g, t, headFont, box, 3.0f);
 
             juce::ColourGradient hr (c.withAlpha (0.0f), cx - 95.0f, 0.0f,
                                      c.withAlpha (0.0f), cx + 95.0f, 0.0f, false);
@@ -804,7 +949,14 @@ void TheBowottoAudioProcessorEditor::paint (juce::Graphics& g)
         heading ("THE BOW",  776.0f, 112.0f, violet);
 
         // --- the glass display behind the morph emblem -----------------------
-        const juce::Rectangle<float> glass (368.0f, 100.0f, 244.0f, 64.0f);
+        // y was 100, which put the glass's top edge 4 px INSIDE the tab row
+        // (tabs 80..104): measured on the 15 Oct render, the MAIN tab's gold
+        // ended at y99 and the glass took over at y100, so both tabs were being
+        // cropped from 24 px to 20 px. The recess bezel expands 5 px further
+        // and would have cropped 9 px. 111 clears the tabs by 2 px; the next
+        // element below is the MORPH arc at y196, so the 11 px costs nothing.
+        const juce::Rectangle<float> glass (368.0f, 111.0f, 244.0f, 64.0f);
+        drawRecessBezel (g, glass, 8.0f);
         g.setColour (juce::Colours::black.withAlpha (0.5f));
         g.fillRoundedRectangle (glass.translated (0.0f, 2.0f), 8.0f);
         g.setGradientFill (juce::ColourGradient (glassTop, glass.getX(), glass.getY(),
@@ -821,29 +973,33 @@ void TheBowottoAudioProcessorEditor::paint (juce::Graphics& g)
         drawMorphEmblem (g, glass.reduced (10.0f, 4.0f), shownMorph);
 
         // --- knob labels (MAIN view only) -------------------------------------
-        g.setFont (juce::Font (juce::FontOptions (11.5f, juce::Font::bold)));
         for (auto& [comp, label] : knobLabels)
         {
             const auto b = comp->getBounds();
             g.setColour (dimText);
-            g.drawText (label, b.getX() - 10, b.getBottom() - 4, b.getWidth() + 20, 14,
-                        juce::Justification::centred);
+            drawTrackedCentred (g, label, knobLabelFont(),
+                                juce::Rectangle<float> ((float) b.getX() - 10.0f,
+                                                        (float) b.getY() - 18.0f,
+                                                        (float) b.getWidth() + 20.0f, 14.0f),
+                                kKnobLabelTracking);
         }
 
         // --- tuner ribbon: wide and thin, bottom of the MAIN page -------------
         paintTunerRibbon (g, tunerRibbonBounds);
     }
 
-    // GATE / OUTPUT utility labels — always visible.
-    g.setFont (juce::Font (juce::FontOptions (11.5f, juce::Font::bold)));
+    // GATE / OUTPUT utility labels — always visible. Same label spec as every
+    // other knob on the face.
     g.setColour (dimText);
+    for (auto* knob : { &gateKnob, &output })
     {
-        const auto gb = gateKnob.getBounds();
-        g.drawText ("GATE", gb.getX() - 10, gb.getBottom() - 4, gb.getWidth() + 20, 14,
-                    juce::Justification::centred);
-        const auto ob = output.getBounds();
-        g.drawText ("OUTPUT", ob.getX() - 10, ob.getBottom() - 4, ob.getWidth() + 20, 14,
-                    juce::Justification::centred);
+        const auto  b    = knob->getBounds();
+        const auto* name = knob == &gateKnob ? "GATE" : "OUTPUT";
+        drawTrackedCentred (g, name, knobLabelFont(),
+                            juce::Rectangle<float> ((float) b.getX() - 10.0f,
+                                                    (float) b.getY() - 18.0f,
+                                                    (float) b.getWidth() + 20.0f, 14.0f),
+                            kKnobLabelTracking);
     }
 
     // Gate LED.
@@ -863,8 +1019,41 @@ void TheBowottoAudioProcessorEditor::paint (juce::Graphics& g)
     g.fillEllipse (led);
 
     // --- footer --------------------------------------------------------------
-    g.setColour (juce::Colour (0xff121215));
-    g.fillRect (0.0f, h - 26.0f, w, 26.0f);
+    // Was a flat 0xff121215 band across the full width. Measured, that band was
+    // LIGHTER than the chassis directly above it (#121215 against #0f0c12), so
+    // it lifted the bottom edge of the face instead of sinking it — and being
+    // the last thing painted, it buried the bottom two corner screws (shadow
+    // and all) under everything but a half-pixel sliver.
+    //
+    // The family paints no footer fill at all. The Toa and the Vulture both
+    // declare a `footer` colour and never use it (grep -c = 0 in both); what
+    // they draw is bare chassis plus an accent hairline at the footer line
+    // (the-toa:2757-2764). Bowotto's hairline carries its own two-accent
+    // identity, amber on the Muff side fading to violet on the Bow side, with
+    // the family's transparent run-out at both margins so it never touches the
+    // screws.
+    {
+        const float footerY = h - kFooterH;
+        const float x0 = 42.0f, x1 = w - 42.0f;
+
+        juce::ColourGradient footRule (amber.withAlpha (0.0f), x0, 0.0f,
+                                       violet.withAlpha (0.0f), x1, 0.0f, false);
+        footRule.addColour (0.22, amber .withAlpha (0.65f));
+        footRule.addColour (0.78, violet.withAlpha (0.65f));
+        g.setGradientFill (footRule);
+        g.fillRect (juce::Rectangle<float> (x0, footerY - 1.0f, x1 - x0, 1.0f));
+    }
+
+    // Version string, bottom-right in the footer strip at the family's
+    // position and type (the-toa:2771-2775: 10 pt bold, white @ 0.55,
+    // getHeight() - 24). JucePlugin_VersionString, not a literal — CMake
+    // derives it from project(TheBowotto VERSION ...), so the face cannot
+    // disagree with the build the way the hardcoded "v0.4.0" could.
+    g.setFont (juce::Font (juce::FontOptions (10.0f, juce::Font::bold)));
+    g.setColour (juce::Colours::white.withAlpha (0.55f));
+    g.drawText (juce::String ("v") + JucePlugin_VersionString,
+                juce::Rectangle<int> (getWidth() - 42 - 100, getHeight() - 24, 100, 16),
+                juce::Justification::centredRight);
 }
 
 //==============================================================================
@@ -939,7 +1128,10 @@ void TheBowottoAudioProcessorEditor::drawMorphEmblem (juce::Graphics& g,
 //==============================================================================
 void TheBowottoAudioProcessorEditor::resized()
 {
-    const int knob = 72, big = 170;
+    // Boxes grow by exactly the 10 px the thin ring costs, so the DISH is
+    // the same size it was before (knobR 24 / 73 / 23) while the arc is
+    // the Toa's.
+    const int knob = 82, big = 180, util = 80;
 
     // --- the two top view tabs -------------------------------------------------
     const float tabW = 112.0f, tabH = 24.0f, tabGap = 8.0f;
@@ -949,33 +1141,36 @@ void TheBowottoAudioProcessorEditor::resized()
     for (int i = 0; i < kNumViews; ++i)
         viewTabBounds[(size_t) i] = { tabStartX + (float) i * (tabW + tabGap), 80.0f, tabW, tabH };
 
-    // THE MUFF (left)
-    muffOn.setBounds  (39, 142, 66, 24);
-    sustain.setBounds (36, 176, knob, knob);
-    tone.setBounds    (118, 176, knob, knob);
-    scoop.setBounds   (36, 278, knob, knob);
-    gain.setBounds    (118, 278, knob, knob);
+    // Rows: name 172..186 | knob 190..272
+    //       name 296..310 | knob 314..396
+    const int row1 = 190, row2 = 314;
 
-    // MORPH (centre)
+    // THE MUFF (left) — centres held at 72 / 154, so the block does not move.
+    muffOn.setBounds  (39, 142, 66, 24);
+    sustain.setBounds ( 31, row1, knob, knob);
+    tone.setBounds    (113, row1, knob, knob);
+    scoop.setBounds   ( 31, row2, knob, knob);
+    gain.setBounds    (113, row2, knob, knob);
+
+    // MORPH (centre) — back to its original spot and size, no readout ever
+    // added here; it has its own glass emblem display instead.
     morph.setBounds   (405, 190, big, big);
 
-    // THE BOW (right)
-    swell.setBounds   (660, 172, knob, knob);
-    force.setBounds   (740, 172, knob, knob);
-    vibrato.setBounds (820, 172, knob, knob);
-    rosin.setBounds   (700, 272, knob, knob);
-    section.setBounds (780, 272, knob, knob);
-    body.setBounds    (734, 364, 84, 26);
+    // THE BOW (right) — re-pitched to 82 and shifted left so the three-knob
+    // row clears the GATE/OUTPUT column: centres 676 / 758 / 840.
+    swell.setBounds   (635, row1, knob, knob);
+    force.setBounds   (717, row1, knob, knob);
+    vibrato.setBounds (799, row1, knob, knob);
+    rosin.setBounds   (676, row2, knob, knob);
+    section.setBounds (758, row2, knob, knob);
+    body.setBounds    (716, 420, 84, 26);
 
-    // Utility knobs (always visible, outside the takeover footprint).
-    gateKnob.setBounds (900, 140, 70, 70);
-    output.setBounds   (900, 260, 70, 70);
+    // Utility knobs.
+    gateKnob.setBounds (890, 158, util, util);
+    output.setBounds   (890, 288, util, util);
 
-    // TUNER ribbon: wide and thin, centred on the full chassis width (not
-    // just the knob span) and pushed down near the footer.
-    tunerRibbonBounds = { ((float) getWidth() - 640.0f) * 0.5f, 434.0f, 640.0f, 48.0f };
+    tunerRibbonBounds = { ((float) getWidth() - 640.0f) * 0.5f, 474.0f, 640.0f, 48.0f };
 
-    // PEDALS TAKEOVER PANEL — occupies the exact footprint of the MAIN
-    // knobs above (24..874, 104..484), never piled on top of them.
-    tabDisplay.setBounds (24, 104, 850, 380);
+    // PEDALS TAKEOVER PANEL
+    tabDisplay.setBounds (24, 116, 850, 400);
 }

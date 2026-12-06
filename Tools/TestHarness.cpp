@@ -1207,9 +1207,15 @@ static int runRender (const char* inPath, const char* outPath, float gainDb,
 
     TheBowottoAudioProcessor p;
     baseline (p);
+    const char* irPath = nullptr;
     for (int i = 0; i < numOverrides; ++i)
     {
         const juce::String kv (overrides[i]);
+        if (kv.startsWith ("ir="))
+        {
+            irPath = overrides[i] + 3;
+            continue;
+        }
         const int eq = kv.indexOfChar ('=');
         if (eq <= 0) { std::cerr << "bad override (want id=value): " << overrides[i] << "\n"; return 1; }
         setParam (p, kv.substring (0, eq).toRawUTF8(), kv.substring (eq + 1).getFloatValue());
@@ -1217,6 +1223,21 @@ static int runRender (const char* inPath, const char* outPath, float gainDb,
     const double sr = reader->sampleRate;
     p.setRateAndBufferSizeDetails (sr, kBlockSize);
     p.prepareToPlay (sr, kBlockSize);
+
+    if (irPath != nullptr)
+    {
+        std::unique_ptr<juce::AudioFormatReader> irReader (fm.createReaderFor (juce::File (irPath)));
+        if (irReader == nullptr)
+        {
+            std::cerr << "cannot read IR " << irPath << "\n";
+            return 1;
+        }
+        juce::AudioBuffer<float> irBuf (1, (int) irReader->lengthInSamples);
+        irReader->read (&irBuf, 0, (int) irReader->lengthInSamples, 0, true, false);
+        p.loadCabImpulse (irBuf, irReader->sampleRate);
+        std::cout << "cab IR: " << irPath << " (" << irReader->lengthInSamples << " samples @ "
+                  << irReader->sampleRate << " Hz)\n";
+    }
 
     juce::MidiBuffer midi;
     for (int pos = 0; pos < buf.getNumSamples(); pos += kBlockSize)
@@ -1489,6 +1510,22 @@ int main (int argc, char* argv[])
 
     if (argc >= 3 && juce::String (argv[1]) == "--demo")
         return runDemo (argv[2]);
+
+    // Writes the bench's own riff dry, so a --render A/B can use the same
+    // input the tests do when no real DI is to hand.
+    if (argc >= 3 && juce::String (argv[1]) == "--riff")
+    {
+        const double seconds = argc > 3 ? atof (argv[3]) : 8.0;
+        auto riff = makeRiff (kSampleRate, seconds);
+        const juce::File outFile = juce::File::getCurrentWorkingDirectory().getChildFile (juce::String (argv[2]));
+        outFile.deleteFile();
+        juce::WavAudioFormat wav;
+        std::unique_ptr<juce::AudioFormatWriter> writer (
+            wav.createWriterFor (new juce::FileOutputStream (outFile), kSampleRate, 2, 24, {}, 0));
+        if (writer == nullptr) { std::cerr << "cannot write " << argv[2] << "\n"; return 1; }
+        writer->writeFromAudioSampleBuffer (riff, 0, riff.getNumSamples());
+        return 0;
+    }
 
     if (argc >= 4 && juce::String (argv[1]) == "--render")
         return runRender (argv[2], argv[3], argc > 4 ? (float) atof (argv[4]) : 0.0f,

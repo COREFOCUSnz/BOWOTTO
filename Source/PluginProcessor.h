@@ -34,6 +34,11 @@ public:
 
     //==========================================================================
     void prepareToPlay (double sampleRate, int samplesPerBlock) override;
+
+    /** Swaps the cabinet impulse (default: bowotto::CabIR::build) and installs it
+        before returning. OFFLINE / harness A/B use only — never from a host while
+        audio is running. Call after prepareToPlay, which reloads the default. */
+    void loadCabImpulse (const juce::AudioBuffer<float>& ir, double irSampleRate);
     void releaseResources() override {}
     bool isBusesLayoutSupported (const BusesLayout& layouts) const override;
     void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
@@ -134,6 +139,7 @@ private:
     bowotto::Tremolo      tremolo;
 
     juce::dsp::Convolution     cab;
+    juce::dsp::ProcessSpec     cabSpec { 44100.0, 512, 1 };   // kept for loadCabImpulse
     juce::Reverb               reverb;
 
     // Family precedent: The Toa wraps juce::dsp::Chorus directly rather than

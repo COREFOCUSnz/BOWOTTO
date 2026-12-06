@@ -1,3 +1,41 @@
+# Session state — 2026-12-07 (Otto's Twin IR: measured; A/B blocked on developer tools)
+
+**BLOCKED.** The Command Line Tools are gone from this Mac:
+`/Library/Developer/CommandLineTools` does not exist, `xcode-select -p` fails,
+and that breaks `c++`, `cmake` configure, `git` and `python3` (all CLT shims).
+Nothing was run that targets /Library; the cause is unknown from here. Corey
+reinstalls with `xcode-select --install` in his own Terminal (system dialog,
+needs his password). Do not run it from an agent.
+
+**Uncompiled changes in the working tree — verify after reinstall:**
+- `Source/PluginProcessor.{h,cpp}`: public `loadCabImpulse(ir, sr)` — swaps the
+  cab IR for A/B. Default path (`CabIR::build` in `prepareToPlay`) unchanged.
+- `Tools/TestHarness.cpp` `runRender`: `ir=<path>` override, loaded after
+  `prepareToPlay`. Usage: `build/BowottoTests --render in.wav out.wav 0 ir=/path/x.wav`.
+- `build/ir-compare/` created, empty. Trimmed IR not yet written.
+
+**Otto's Twin IR, measured** (`~/Documents/printed I R WITH OTTO FENDER TWIN-ir.wav`,
+original untouched; 32-bit float mono 44.1 kHz, 0.865 s):
+- Peak 0.990 at 1.8 ms, one sample ≥0.98: not clipping.
+- 0–50 ms is a real cab response: 400–800 Hz peak, 4–10 kHz 15–18 dB down.
+- 100–850 ms sits flat at −58.8 dBFS RMS with no decay. That is not room.
+- The tail is **mains hum**: 50 Hz +38 dB over neighbours, 100 Hz +27 dB,
+  periodic (autocorrelation 0.79 at lags > 5 ms). Convolved raw, every note
+  would be followed by ~0.8 s of 50 Hz.
+- Proposed fix: trim to 50 ms with a 25→50 ms Hann fade. Re-capture with the
+  amp idle to check the chain's hum floor before trusting the next capture.
+
+**Render plan once tools are back:** raw IR, trimmed IR, and the synthetic
+default, all through the same riff or Otto's DI, at `output` level with
+headroom (house rule 9). Confirm the two IR renders differ, which proves the
+seam is live. Need Otto's real DI for loudness (house rule 4); the riff is synthetic.
+
+**Discrepancy to resolve before any commit or deploy.** The entry below
+(2026-10-08) says v0.5.0 WIP, commit e817f35 on main, GitHub
+COREFOCUSnz/BOWOTTO. The tree I found today is v0.2.1 with one local commit
+(56f81ef) that I made this session, after `ls` showed no `.git`. These don't
+reconcile from here, and git is unavailable to check. Ask Corey which is true.
+
 # Session state — 2026-10-08 (v0.5.0 WIP: SOVTEK Muff voicing)
 
 **Started the v0.5.0 cab/mic/EQ port with the one piece that needed no new

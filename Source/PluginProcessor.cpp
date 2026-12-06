@@ -192,6 +192,21 @@ bool TheBowottoAudioProcessor::isBusesLayoutSupported (const BusesLayout& layout
 }
 
 //==============================================================================
+void TheBowottoAudioProcessor::loadCabImpulse (const juce::AudioBuffer<float>& ir, double irSampleRate)
+{
+    cab.loadImpulseResponse (juce::AudioBuffer<float> (ir), irSampleRate,
+                             juce::dsp::Convolution::Stereo::no,
+                             juce::dsp::Convolution::Trim::no,
+                             juce::dsp::Convolution::Normalise::no);
+
+    // Convolution builds a new engine on a background thread and swaps it in
+    // "eventually" — an offline render would start on the OLD impulse and
+    // crossfade at an unrepeatable moment. Re-preparing drains the loader
+    // queue on this thread and installs the engine before returning.
+    // OFFLINE ONLY: prepare() is not safe against a running audio thread.
+    cab.prepare (cabSpec);
+}
+
 void TheBowottoAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
     currentSampleRate = sampleRate;
@@ -216,7 +231,8 @@ void TheBowottoAudioProcessor::prepareToPlay (double sampleRate, int samplesPerB
     amp.prepare (osRate);
     tuner.prepare (sampleRate);
 
-    cab.prepare ({ sampleRate, (juce::uint32) samplesPerBlock, 1 });
+    cabSpec = { sampleRate, (juce::uint32) samplesPerBlock, 1 };
+    cab.prepare (cabSpec);
     cab.loadImpulseResponse (bowotto::CabIR::build (sampleRate), sampleRate,
                              juce::dsp::Convolution::Stereo::no,
                              juce::dsp::Convolution::Trim::no,

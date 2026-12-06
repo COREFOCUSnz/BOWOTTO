@@ -20,6 +20,8 @@ namespace BowottoColours
     const juce::Colour vignetteCore  { 0xff2a1030 };   // violet-oxblood ambient
     const juce::Colour glassTop      { 0xff1a1d26 };
     const juce::Colour glassBottom   { 0xff0b0c10 };
+    const juce::Colour displayBg     { 0xff07080a };   // family recessed-frame ground
+                                                       // (same hex as the-toa:19 and the-vulture)
     const juce::Colour text          { 0xffe6e6ea };
     const juce::Colour dimText       { 0xff8e8e97 };
     const juce::Colour gold          { 0xffc9a35c };   // star engraving
@@ -131,6 +133,23 @@ public:
         0 = MAIN, 1 = PEDALS. */
     void setCurrentView (int viewIndex);
 
+    //==========================================================================
+    // Family letterspacing helpers, ported verbatim from THE TOA
+    // (PluginEditor.cpp:2319/2331) and THE VULTURE. The house type rule is
+    // uppercase drawn through drawTracked() with explicit tracking — JUCE has
+    // no letter-spacing on drawText, so every tracked string on a family face
+    // goes glyph by glyph. Public because TabDisplay's pedal knob labels use
+    // them too; this repo has no shared LookAndFeel file to hang them on.
+    static float trackedWidth (const juce::String& text, const juce::Font& font, float tracking);
+    static void  drawTracked  (juce::Graphics&, const juce::String& text, const juce::Font& font,
+                               float x, float baselineY, float tracking);
+
+    /** drawTracked centred in a rect, the way drawText(..., centred) would be.
+        Needs trackedWidth to find the left edge, which is the whole reason
+        trackedWidth exists as a separate function in the reference faces. */
+    static void drawTrackedCentred (juce::Graphics&, const juce::String& text, const juce::Font& font,
+                                    juce::Rectangle<float> area, float tracking);
+
 private:
     void timerCallback() override;
 
@@ -138,6 +157,8 @@ private:
                   const juce::String& label, juce::Colour accent);
     void drawMorphEmblem (juce::Graphics&, juce::Rectangle<float> area, float morph);
     void drawScrew (juce::Graphics&, juce::Point<float> centre, float angleDegrees);
+    /** The family's three-layer recessed housing behind a glass display. */
+    static void drawRecessBezel (juce::Graphics&, juce::Rectangle<float> inner, float innerRadius);
     void paintTunerRibbon (juce::Graphics&, juce::Rectangle<float> area);
     void updateViewVisibility();
     static juce::Image renderBrushedTexture (int width, int height);
