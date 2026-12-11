@@ -1117,6 +1117,60 @@ static void runBench()
                     + " dB, NYC " + juce::String (fizz (nyc), 1) + " (delta " + juce::String (dFizz, 1) + ")");
     }
 
+    // T29 — loadCabImpulse() must be live from the FIRST sample and repeatable.
+    // juce::dsp::Convolution builds a new engine on a background thread and
+    // swaps it in whenever it is ready; an offline render finishes its first
+    // blocks long before that, so an A/B would start on the wrong cab and
+    // differ run to run. Probe with a bare impulse at two gains: the cab is
+    // then a plain x0.25 / x0.5, so the first 100 ms must read +6.02 dB apart
+    // (0 dB if the swap had not happened yet), and two runs must be
+    // bit-identical. OUTPUT at -24 keeps the peak guard linear (house rule 9).
+    // Proven to FAIL (0.00 dB) with the cab.prepare() in loadCabImpulse removed.
+    {
+        auto viaImpulse = [&] (float impulseGain)
+        {
+            TheBowottoAudioProcessor q;
+            baseline (q);
+            setParam (q, "output", -24.0f);
+            q.setRateAndBufferSizeDetails (kSampleRate, kBlockSize);
+            q.prepareToPlay (kSampleRate, kBlockSize);
+
+            juce::AudioBuffer<float> impulse (1, 64);
+            impulse.clear();
+            impulse.setSample (0, 0, impulseGain);
+            q.loadCabImpulse (impulse, kSampleRate);
+
+            juce::AudioBuffer<float> buf;
+            buf.makeCopyOf (riff);
+            juce::MidiBuffer midi;
+            for (int pos = 0; pos < buf.getNumSamples(); pos += kBlockSize)
+            {
+                const int len = juce::jmin (kBlockSize, buf.getNumSamples() - pos);
+                juce::AudioBuffer<float> block (buf.getArrayOfWritePointers(), buf.getNumChannels(), pos, len);
+                q.processBlock (block, midi);
+            }
+            return buf;
+        };
+
+        const auto quarter = viaImpulse (0.25f);
+        const auto half    = viaImpulse (0.5f);
+        const auto half2   = viaImpulse (0.5f);
+
+        const int head = (int) (0.1 * kSampleRate);
+        const float stepDb = juce::Decibels::gainToDecibels (half.getRMSLevel (0, 0, head), -120.0f)
+                           - juce::Decibels::gainToDecibels (quarter.getRMSLevel (0, 0, head), -120.0f);
+
+        float maxDiff = 0.0f;
+        for (int ch = 0; ch < half.getNumChannels(); ++ch)
+            for (int i = 0; i < half.getNumSamples(); ++i)
+                maxDiff = juce::jmax (maxDiff, std::abs (half.getSample (ch, i) - half2.getSample (ch, i)));
+
+        report ("T29 cab IR swap is live from sample 0 and repeatable",
+                std::abs (stepDb - 6.02f) < 0.1f && maxDiff == 0.0f,
+                juce::String ("first 100 ms: x0.5 vs x0.25 impulse ") + juce::String (stepDb, 2)
+                    + " dB (want 6.02), run-to-run max diff " + juce::String (maxDiff, 9));
+    }
+
     std::cout << "\n" << (gFailures == 0 ? "ALL PASS" : juce::String (gFailures) + " FAILURE(S)")
               << "\n";
 }

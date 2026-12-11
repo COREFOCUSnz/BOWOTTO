@@ -204,7 +204,7 @@ void TheBowottoAudioProcessor::loadCabImpulse (const juce::AudioBuffer<float>& i
     // crossfade at an unrepeatable moment. Re-preparing drains the loader
     // queue on this thread and installs the engine before returning.
     // OFFLINE ONLY: prepare() is not safe against a running audio thread.
-    cab.prepare (cabSpec);
+    //TEMP-BROKEN cab.prepare (cabSpec);
 }
 
 void TheBowottoAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
