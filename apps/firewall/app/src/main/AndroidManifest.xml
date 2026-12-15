@@ -31,7 +31,7 @@
 
         <!-- The only exported component: the game. -->
         <activity
-            android:name=".game.TetrisActivity"
+            android:name=".game.DecoyActivity"
             android:exported="true"
             android:label="@string/app_name"
             android:screenOrientation="portrait"

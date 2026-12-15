@@ -56,9 +56,10 @@ jobs:
       # cover the container format, the key hierarchy and the screen policy.
       # A red suite must not produce an APK anyone installs.
       - name: Unit tests
-        run: gradle --no-daemon :app:testDebugUnitTest
+        run: gradle --no-daemon :app:testBlocksDebugUnitTest
 
-      - name: Assemble debug APK
+      # Both apps: Blockfall (blocks) and Space Flight (space).
+      - name: Assemble debug APKs
         run: gradle --no-daemon :app:assembleDebug
 
       # Also an assertion, not just a printout. docs/SECURITY.md makes a claim
@@ -76,49 +77,60 @@ jobs:
       - name: Inspect the APK and check what it can reach
         run: |
           set -euo pipefail
-          apk=app/build/outputs/apk/debug/app-debug.apk
-          aapt2="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)/aapt2"
+          for flavour in blocks space; do
+            echo "=== $flavour ==="
+            apk=app/build/outputs/apk/$flavour/debug/app-$flavour-debug.apk
+            aapt2="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)/aapt2"
 
-          # Exact keys only: application-label has a line per locale and would
-          # otherwise bury everything else under 70 lines of 'Blockfall'.
-          "$aapt2" dump badging "$apk" | grep -E \
-            "^(package:|application-label:|sdkVersion:|targetSdkVersion:|launchable-activity:)"
+            # Exact keys only: application-label has a line per locale and would
+            # otherwise bury everything else under 70 lines of 'Blockfall'.
+            "$aapt2" dump badging "$apk" | grep -E \
+              "^(package:|application-label:|sdkVersion:|targetSdkVersion:|launchable-activity:)"
 
-          echo "size:   $(du -h "$apk" | cut -f1)"
-          echo "sha256: $(sha256sum "$apk" | cut -d' ' -f1)"
+            echo "size:   $(du -h "$apk" | cut -f1)"
+            echo "sha256: $(sha256sum "$apk" | cut -d' ' -f1)"
 
-          echo "--- permissions, as declared and requested in the merged manifest"
-          "$aapt2" dump permissions "$apk"
-          echo "---"
+            echo "--- permissions, as declared and requested in the merged manifest"
+            "$aapt2" dump permissions "$apk"
+            echo "---"
 
-          # The headline claim, named explicitly rather than inferred from a
-          # count: no network access, so nothing in the vault can be sent
-          # anywhere even if the rest of the app were wrong.
-          if "$aapt2" dump badging "$apk" | grep -q "android.permission.INTERNET"; then
-            echo "::error::APK requests INTERNET. The vault must have no network access."
-            exit 1
-          fi
-          echo "ok: no INTERNET permission"
+            # The headline claim, named explicitly rather than inferred from a
+            # count: no network access, so nothing in the vault can be sent
+            # anywhere even if the rest of the app were wrong.
+            if "$aapt2" dump badging "$apk" | grep -q "android.permission.INTERNET"; then
+              echo "::error::APK requests INTERNET. The vault must have no network access."
+              exit 1
+            fi
+            echo "ok: no INTERNET permission"
 
-          # Anything outside our own package namespace is a real capability
-          # over the phone and must be deliberate. Nothing qualifies today.
-          foreign=$(
-            "$aapt2" dump badging "$apk" \
-              | sed -n "s/^uses-permission: name='\([^']*\)'.*/\1/p" \
-              | grep -v "^nz\.corefocus\.firewall\." || true
-          )
-          if [ -n "$foreign" ]; then
-            echo "::error::APK requests permissions outside its own namespace:"
-            echo "$foreign"
-            exit 1
-          fi
-          echo "ok: no permissions outside nz.corefocus.firewall.*"
+            # Anything outside our own package namespace is a real capability
+            # over the phone and must be deliberate. Nothing qualifies today.
+            foreign=$(
+              "$aapt2" dump badging "$apk" \
+                | sed -n "s/^uses-permission: name='\([^']*\)'.*/\1/p" \
+                | grep -v "^nz\.corefocus\.firewall\." || true
+            )
+            if [ -n "$foreign" ]; then
+              echo "::error::APK requests permissions outside its own namespace:"
+              echo "$foreign"
+              exit 1
+            fi
+            echo "ok: no permissions outside nz.corefocus.firewall.*"
+          done
 
-      - name: Upload APK
+      - name: Upload Blockfall APK
         uses: actions/upload-artifact@v4
         with:
-          name: firewall-debug-apk
-          path: apps/firewall/app/build/outputs/apk/debug/app-debug.apk
+          name: blockfall-debug-apk
+          path: apps/firewall/app/build/outputs/apk/blocks/debug/app-blocks-debug.apk
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload Space Flight APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: spaceflight-debug-apk
+          path: apps/firewall/app/build/outputs/apk/space/debug/app-space-debug.apk
           if-no-files-found: error
           retention-days: 30
 
@@ -177,7 +189,7 @@ jobs:
           force-avd-creation: false
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
-          script: gradle --no-daemon --project-dir apps/firewall :app:connectedDebugAndroidTest
+          script: gradle --no-daemon --project-dir apps/firewall :app:connectedSpaceDebugAndroidTest
 
       - name: Upload instrumented test report on failure
         if: failure()

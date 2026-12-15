@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A small ship between two rocks. Reads as an arcade game at drawer size. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path android:fillColor="#FF566376" android:pathData="M62,26h12v20h-12z" />
+    <path android:fillColor="#FF566376" android:pathData="M62,64h12v18h-12z" />
+    <path android:fillColor="#FFFFB74D" android:pathData="M36,52l-8,3l8,3z" />
+    <path android:fillColor="#FFE7ECF3" android:pathData="M56,55l-20,-8l4,8l-4,8z" />
+</vector>

@@ -30,6 +30,34 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    // Two apps out of one codebase, so a fix lands in both. "blocks" is
+    // Blockfall, already installed, photos only. "space" is Space Flight,
+    // which will also hold video.
+    //
+    // The existing install is "blocks" and its applicationId must never move:
+    // Android identifies an installed app by it, so a suffix here would not
+    // update that app, it would orphan it and its vault along with it. "space"
+    // carries a suffix and is therefore a separate app entirely - its own
+    // storage, its own Keystore namespace, its own vault and passcode. Neither
+    // can read the other's files, by construction rather than by policy.
+    flavorDimensions += "decoy"
+    productFlavors {
+        create("blocks") {
+            dimension = "decoy"
+            // No applicationIdSuffix. This one is already on a phone.
+            resValue("string", "app_name", "Blockfall")
+            resValue("string", "vault_name", "Firewall")
+            buildConfigField("boolean", "VIDEO_ENABLED", "false")
+        }
+        create("space") {
+            dimension = "decoy"
+            applicationIdSuffix = ".space"
+            resValue("string", "app_name", "Space Flight")
+            resValue("string", "vault_name", "Firewall Plus")
+            buildConfigField("boolean", "VIDEO_ENABLED", "true")
+        }
+    }
+
     signingConfigs {
         if (hasReleaseSigning) {
             create("release") {
@@ -75,6 +103,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     testOptions {
