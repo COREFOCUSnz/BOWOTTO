@@ -62,6 +62,12 @@ jobs:
       - name: Assemble debug APKs
         run: gradle --no-daemon :app:assembleDebug
 
+      # The debug APKs above are not minified; a release is. Nothing is signed
+      # or kept here - this only proves R8 still gets through the code, so a
+      # broken release build is found on the push that broke it.
+      - name: Check the release build still minifies
+        run: gradle --no-daemon :app:minifySpaceReleaseWithR8
+
       # Also an assertion, not just a printout. docs/SECURITY.md makes a claim
       # about what this app can reach, and it is worth checking against the
       # built APK rather than by reading our own AndroidManifest.xml, because
@@ -189,7 +195,23 @@ jobs:
           force-avd-creation: false
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
-          script: gradle --no-daemon --project-dir apps/firewall :app:connectedSpaceDebugAndroidTest
+          script: |
+            gradle --no-daemon --project-dir apps/firewall :app:connectedSpaceDebugAndroidTest
+            gradle --no-daemon --project-dir apps/firewall :app:installSpaceDebug :app:installSpaceDebugAndroidTest
+            adb shell am instrument -w -e class nz.corefocus.firewall.ScreenshotTest nz.corefocus.firewall.space.test/androidx.test.runner.AndroidJUnitRunner
+            adb pull /sdcard/Android/data/nz.corefocus.firewall.space/files/shots apps/firewall/shots
+
+      # What the app actually looks like, rendered on the emulator. The suite
+      # above uninstalls the app when it finishes, taking its files with it,
+      # so the screenshot test is run once more on its own to get them out.
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: firewall-screenshots
+          path: apps/firewall/shots/
+          if-no-files-found: ignore
+          retention-days: 30
 
       - name: Upload instrumented test report on failure
         if: failure()
