@@ -26,7 +26,20 @@ class VaultRepository(context: Context, private val key: SecretKey) {
     private val appContext = context.applicationContext
     private val directory = File(appContext.filesDir, DIRECTORY).apply { mkdirs() }
 
-    /** One row in the grid. The image itself stays on disk until asked for. */
+    /**
+     * Where a video sits, in the clear, for the few seconds between leaving
+     * the picker and being sealed. App-private cache, and emptied every time
+     * the vault opens in case a crash ever left something behind.
+     */
+    private val workDirectory = File(appContext.cacheDir, WORK_DIRECTORY).apply {
+        mkdirs()
+        listFiles()?.forEach { VideoImporter.wipe(it) }
+    }
+
+    /** Folders, and the names and places the owner has given things. */
+    private val index = VaultIndex(File(directory, VaultIndex.FILE_NAME), key)
+
+    /** One row in the grid. The media itself stays on disk until asked for. */
     data class Entry(
         val id: String,
         val displayName: String,
@@ -34,6 +47,10 @@ class VaultRepository(context: Context, private val key: SecretKey) {
         val height: Int,
         val addedAtEpochMillis: Long,
         val sizeOnDisk: Long,
+        val isVideo: Boolean = false,
+        val durationMillis: Long = 0L,
+        /** Null when the item is not in any folder. */
+        val folderId: String? = null,
     )
 
     /**
@@ -41,6 +58,7 @@ class VaultRepository(context: Context, private val key: SecretKey) {
      * skipped rather than thrown: one bad file must not make the whole gallery
      * unopenable, and the owner can still delete it from the grid.
      */
+    @Synchronized
     fun list(): List<Entry> =
         (directory.listFiles { f -> f.isFile && f.extension == VaultFormat.EXTENSION } ?: emptyArray())
             .mapNotNull { file ->
@@ -50,11 +68,15 @@ class VaultRepository(context: Context, private val key: SecretKey) {
                         val meta = VaultFormat.readMeta(raf, key, header)
                         Entry(
                             id = file.name,
-                            displayName = meta.displayName,
+                            // The owner's name for it, if they gave it one.
+                            displayName = index.nameOf(file.name) ?: meta.displayName,
                             width = meta.width,
                             height = meta.height,
                             addedAtEpochMillis = header.createdAtEpochMillis,
                             sizeOnDisk = file.length(),
+                            isVideo = header.isVideo,
+                            durationMillis = meta.durationMillis,
+                            folderId = index.folderOf(file.name),
                         )
                     }
                 } catch (e: Exception) {
@@ -72,6 +94,100 @@ class VaultRepository(context: Context, private val key: SecretKey) {
         VaultFormat.readImage(raf, key, header).toBitmap()
     }
 
+    // -- organising ---------------------------------------------------------
+    // All of this rewrites one small sealed index and never a media file, so
+    // renaming a two-gigabyte video is as instant as renaming a photo.
+
+    @Synchronized
+    fun folders(): List<VaultIndex.Folder> = index.folders()
+
+    @Synchronized
+    fun createFolder(name: String): VaultIndex.NameResult = index.createFolder(name)
+
+    @Synchronized
+    fun renameFolder(id: String, name: String): VaultIndex.NameResult = index.renameFolder(id, name)
+
+    /** Removes the folder only. Whatever was in it becomes unfiled. */
+    @Synchronized
+    fun deleteFolder(id: String): Boolean = index.deleteFolder(id)
+
+    @Synchronized
+    fun moveItem(itemId: String, folderId: String?): Boolean = index.moveItem(itemId, folderId)
+
+    @Synchronized
+    fun renameItem(itemId: String, name: String): VaultIndex.NameResult = index.renameItem(itemId, name)
+
+    // -- video --------------------------------------------------------------
+
+    /**
+     * Imports one video. Returns the new entry id, or null if it could not be
+     * read, or is not a file this app can vouch for having cleaned.
+     *
+     * Unlike a photo, a clip is too large to handle in memory, so it passes
+     * through a private work file: copied in, downsized if it is larger than
+     * it needs to be, scrubbed of location and device metadata, then sealed
+     * into the vault in chunks. The work file is wiped whatever happens.
+     */
+    suspend fun importVideo(source: Uri, downsizer: VideoDownsizer? = null): String? {
+        val prepared = VideoImporter.prepare(appContext, source, workDirectory, downsizer) ?: return null
+
+        val id = "${UUID.randomUUID()}.${VaultFormat.EXTENSION}"
+        val target = File(directory, id)
+        val staging = File(directory, "$id$TEMP_SUFFIX")
+
+        return try {
+            val meta = VaultFormat.Meta(
+                displayName = prepared.displayName,
+                width = prepared.width,
+                height = prepared.height,
+                sourceBytes = prepared.sourceBytes,
+                capturedAtEpochMillis = System.currentTimeMillis(),
+                durationMillis = prepared.durationMillis,
+                fileId = ChunkedMedia.newFileId(),
+            )
+            staging.outputStream().buffered().use { out ->
+                prepared.file.inputStream().use { media ->
+                    VaultFormat.writeVideo(
+                        out = out,
+                        key = key,
+                        meta = meta,
+                        thumbnail = prepared.thumbnailJpeg,
+                        media = media,
+                        plainMediaLength = prepared.file.length(),
+                    )
+                }
+            }
+            if (!staging.renameTo(target)) throw IOException("could not commit $id")
+            id
+        } catch (e: Exception) {
+            Log.w(TAG, "video import failed", e)
+            staging.delete()
+            target.delete()
+            null
+        } finally {
+            VideoImporter.wipe(prepared.file)
+        }
+    }
+
+    /**
+     * Opens a video for playback. The caller owns the result and must close
+     * it; decryption happens chunk by chunk as the player asks for bytes.
+     */
+    fun openVideo(id: String): VaultMediaDataSource? {
+        val file = File(directory, id)
+        if (!file.isFile) return null
+        val raf = RandomAccessFile(file, "r")
+        return try {
+            val header = VaultFormat.readHeader(raf)
+            val meta = VaultFormat.readMeta(raf, key, header)
+            VaultMediaDataSource(raf, VaultFormat.openVideo(raf, key, header, meta))
+        } catch (e: Exception) {
+            Log.w(TAG, "could not open video")
+            raf.close()
+            null
+        }
+    }
+
     /**
      * Writes one photo out of the vault, into a stream the caller opened.
      *
@@ -85,10 +201,19 @@ class VaultRepository(context: Context, private val key: SecretKey) {
      * and it is also the moment the vault stops protecting that copy.
      */
     fun exportTo(id: String, destination: OutputStream): Boolean {
-        val bytes = read(id) { raf, header -> VaultFormat.readImage(raf, key, header) }
-            ?: return false
+        val file = File(directory, id)
+        if (!file.isFile) return false
         return try {
-            destination.write(bytes)
+            RandomAccessFile(file, "r").use { raf ->
+                val header = VaultFormat.readHeader(raf)
+                if (header.isVideo) {
+                    // Streamed, a chunk at a time: a clip does not fit in memory.
+                    val meta = VaultFormat.readMeta(raf, key, header)
+                    VaultFormat.openVideo(raf, key, header, meta).copyTo(destination)
+                } else {
+                    destination.write(VaultFormat.readImage(raf, key, header))
+                }
+            }
             destination.flush()
             true
         } catch (e: Exception) {
@@ -103,13 +228,19 @@ class VaultRepository(context: Context, private val key: SecretKey) {
      * the original was called.
      */
     fun suggestedFileNameFor(id: String): String {
-        val stored = list().firstOrNull { it.id == id }?.displayName?.trim()
-        val base = stored
-            ?.substringBeforeLast('.')
+        val entry = list().firstOrNull { it.id == id }
+        val stored = entry?.displayName?.trim()
+        // Only strip an extension if there is one; a name the owner typed, like
+        // "Beach at dusk", has no dot and must not lose anything.
+        val stem = stored?.let { name ->
+            val dot = name.lastIndexOf('.')
+            if (dot > 0 && name.length - dot <= 5) name.substring(0, dot) else name
+        }
+        val base = stem
             ?.takeIf { it.isNotEmpty() }
             ?.replace(Regex("[^A-Za-z0-9 ._-]"), "_")
-            ?: "photo"
-        return "$base.jpg"
+            ?: if (entry?.isVideo == true) "video" else "photo"
+        return if (entry?.isVideo == true) "$base.mp4" else "$base.jpg"
     }
 
     /**
@@ -177,7 +308,9 @@ class VaultRepository(context: Context, private val key: SecretKey) {
         } catch (e: Exception) {
             Log.w(TAG, "overwrite before delete failed; deleting anyway")
         }
-        return file.delete()
+        val deleted = file.delete()
+        if (deleted) synchronized(this) { index.forget(id) }
+        return deleted
     }
 
     fun count(): Int = list().size
@@ -201,6 +334,7 @@ class VaultRepository(context: Context, private val key: SecretKey) {
     companion object {
         private const val TAG = "Vault"
         private const val DIRECTORY = "vault"
+        private const val WORK_DIRECTORY = "import"
         private const val TEMP_SUFFIX = ".part"
     }
 }

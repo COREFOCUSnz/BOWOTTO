@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <!--
         No INTERNET permission, by design. Nothing in the vault can ever leave
@@ -16,6 +17,16 @@
         docs/SECURITY.md - the point being that what this file says is not the
         same as what ships.
     -->
+
+    <!--
+        The video library declares this for its streaming features. Nothing
+        here streams - there is no network at all - so the merged manifest is
+        told to drop it. CI fails the build if it, or anything like it, ever
+        comes back.
+    -->
+    <uses-permission
+        android:name="android.permission.ACCESS_NETWORK_STATE"
+        tools:node="remove" />
 
     <application
         android:name=".FirewallApp"

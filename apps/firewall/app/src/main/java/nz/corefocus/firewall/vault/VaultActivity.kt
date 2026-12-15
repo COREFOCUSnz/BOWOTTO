@@ -17,6 +17,7 @@ import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import nz.corefocus.firewall.BuildConfig
 import nz.corefocus.firewall.ui.FirewallTheme
 import nz.corefocus.firewall.util.AppSettings
 import nz.corefocus.firewall.util.ScreenPrivacy
@@ -68,6 +69,17 @@ class VaultActivity : ComponentActivity() {
         writeExport(entry, destination)
     }
 
+    // The same again for a clip. The contract fixes its MIME type when it is
+    // registered, so a photo and a video each need their own.
+    private val saveVideoOut = registerForActivityResult(
+        ActivityResultContracts.CreateDocument("video/mp4"),
+    ) { destination ->
+        val entry = pendingExport
+        pendingExport = null
+        if (destination == null || entry == null) return@registerForActivityResult
+        writeExport(entry, destination)
+    }
+
     private val confirmOriginalDelete = registerForActivityResult(
         ActivityResultContracts.StartIntentSenderForResult(),
     ) { result ->
@@ -111,7 +123,8 @@ class VaultActivity : ComponentActivity() {
                         // another app, so without this the vault locks itself
                         // behind the owner's back mid-export.
                         VaultSession.allowBriefAbsence()
-                        saveOut.launch(repository.suggestedFileNameFor(entry.id))
+                        val name = repository.suggestedFileNameFor(entry.id)
+                        if (entry.isVideo) saveVideoOut.launch(name) else saveOut.launch(name)
                     },
                     onAddPhotos = { onFinished ->
                         onImportFinished = onFinished
@@ -119,7 +132,13 @@ class VaultActivity : ComponentActivity() {
                         // background and the auto-lock would fire. Excuse it.
                         VaultSession.allowBriefAbsence()
                         pickPhotos.launch(
-                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                            PickVisualMediaRequest(
+                                if (BuildConfig.VIDEO_ENABLED) {
+                                    ActivityResultContracts.PickVisualMedia.ImageAndVideo
+                                } else {
+                                    ActivityResultContracts.PickVisualMedia.ImageOnly
+                                },
+                            ),
                         )
                     },
                     onLock = {
@@ -127,6 +146,7 @@ class VaultActivity : ComponentActivity() {
                         thumbnails.clear()
                         finish()
                     },
+                    videoEnabled = BuildConfig.VIDEO_ENABLED,
                 )
             }
         }
@@ -148,9 +168,21 @@ class VaultActivity : ComponentActivity() {
 
     private fun importAll(uris: List<Uri>) {
         lifecycleScope.launch {
+            val downsizer = Media3Downsizer(applicationContext)
             val imported = try {
                 withContext(Dispatchers.IO) {
-                    uris.count { repository.import(it) != null }
+                    var count = 0
+                    for (uri in uris) {
+                        // The picker can hand back either; each takes its own path.
+                        val isVideo = contentResolver.getType(uri)?.startsWith("video/") == true
+                        val id = if (isVideo && BuildConfig.VIDEO_ENABLED) {
+                            repository.importVideo(uri, downsizer)
+                        } else {
+                            repository.import(uri)
+                        }
+                        if (id != null) count++
+                    }
+                    count
                 }
             } finally {
                 // In a finally so a throw mid-import still releases the screen.
@@ -158,10 +190,16 @@ class VaultActivity : ComponentActivity() {
             }
 
             if (imported == 0) {
-                toast("Could not read those photos")
+                toast("Could not read what you picked")
                 return@launch
             }
-            toast("Added $imported to the vault")
+            toast(
+                if (imported < uris.size) {
+                    "Added $imported of ${uris.size}; the rest could not be read"
+                } else {
+                    "Added $imported to the vault"
+                },
+            )
             offerToDeleteOriginals(uris)
         }
     }
@@ -178,13 +216,7 @@ class VaultActivity : ComponentActivity() {
                     false
                 }
             }
-            toast(
-                if (written) {
-                    "Saved. That copy is not encrypted."
-                } else {
-                    "Could not save that photo"
-                },
-            )
+            toast(if (written) "Saved. That copy is not encrypted." else "Could not save that")
         }
     }
 

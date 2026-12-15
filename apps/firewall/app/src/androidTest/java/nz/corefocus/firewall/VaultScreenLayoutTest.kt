@@ -5,12 +5,14 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import nz.corefocus.firewall.crypto.Crypto
 import nz.corefocus.firewall.ui.FirewallTheme
 import nz.corefocus.firewall.vault.ThumbnailCache
 import nz.corefocus.firewall.vault.VaultFormat
+import nz.corefocus.firewall.vault.VaultIndex
 import nz.corefocus.firewall.vault.VaultRepository
 import nz.corefocus.firewall.vault.VaultScreen
 import org.junit.Before
@@ -111,6 +113,44 @@ class VaultScreenLayoutTest {
         }
         compose.onNodeWithText("ADD PHOTOS").assertIsDisplayed()
         compose.onNodeWithText("7 items").assertIsDisplayed()
+    }
+
+    /**
+     * The folder strip sits between the header and the grid, so it is one more
+     * thing that could push the controls off the bottom. It must not.
+     */
+    @Test
+    fun theFolderStripAndTheControlsAreAllOnScreen() {
+        repository.createFolder("Holidays")
+        repository.createFolder("Work")
+
+        show()
+        compose.waitUntil(timeoutMillis = 10_000) {
+            compose.onAllNodesWithText("Holidays").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText("ALL").assertIsDisplayed()
+        compose.onNodeWithText("Holidays").assertIsDisplayed()
+        compose.onNodeWithText("+ FOLDER").assertIsDisplayed()
+        compose.onNodeWithText("ADD PHOTOS").assertIsDisplayed()
+    }
+
+    /** Opening a folder shows only what was filed in it. */
+    @Test
+    fun openingAFolderShowsOnlyItsContents() {
+        repeat(3) { writeVaultFile() }
+        repository = VaultRepository(context, key)
+        val folder = (repository.createFolder("Holidays") as VaultIndex.NameResult.Ok).id
+        repository.moveItem(repository.list().first().id, folder)
+
+        show()
+        compose.waitUntil(timeoutMillis = 10_000) {
+            compose.onAllNodesWithText("3 items").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText("Holidays").performClick()
+        compose.waitUntil(timeoutMillis = 10_000) {
+            compose.onAllNodesWithText("1 item").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText("ADD PHOTOS").assertIsDisplayed()
     }
 
     /** Writes a real .fwl the repository can list, rather than mocking it out. */

@@ -6,6 +6,7 @@ import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.EOFException
 import java.io.IOException
+import java.io.InputStream
 import java.io.OutputStream
 import java.io.RandomAccessFile
 import java.util.zip.CRC32
@@ -38,6 +39,18 @@ object VaultFormat {
     val MAGIC = byteArrayOf('F'.code.toByte(), 'W'.code.toByte(), 'L'.code.toByte(), '1'.code.toByte())
     const val VERSION = 1
     const val HEADER_BYTES = 32
+
+    /**
+     * Version 2 is the same container holding a video. Two things differ: the
+     * media section is chunked (see [ChunkedMedia]) so it can be streamed and
+     * seeked instead of decrypted whole, and its length is 64 bits, because a
+     * clip outgrows the 2GB a signed 32-bit length can describe.
+     *
+     * Photos are still written as version 1, byte for byte as before, so a
+     * vault's existing files and an older build are both unaffected.
+     */
+    const val VIDEO_VERSION = 2
+    const val VIDEO_HEADER_BYTES = 40
     const val EXTENSION = "fwl"
 
     private val AAD_THUMB = "fwl/thumb".toByteArray()
@@ -51,16 +64,29 @@ object VaultFormat {
         val height: Int,
         val sourceBytes: Long,
         val capturedAtEpochMillis: Long,
-    )
+        /** Zero for a photo. */
+        val durationMillis: Long = 0L,
+        /**
+         * Video only: the random id every chunk of the media is bound to. It
+         * is sealed in here, so it is authenticated along with the rest.
+         */
+        val fileId: ByteArray? = null,
+    ) {
+        val isVideo: Boolean get() = fileId != null
+    }
 
     data class Header(
         val version: Int,
         val createdAtEpochMillis: Long,
         val thumbLength: Int,
         val metaLength: Int,
+        /** The photo section's length. Zero in a video file - see [mediaLength]. */
         val imageLength: Int,
+        val mediaLength: Long = imageLength.toLong(),
     ) {
-        val thumbOffset: Long get() = HEADER_BYTES.toLong()
+        val isVideo: Boolean get() = version == VIDEO_VERSION
+        val headerBytes: Int get() = if (isVideo) VIDEO_HEADER_BYTES else HEADER_BYTES
+        val thumbOffset: Long get() = headerBytes.toLong()
         val metaOffset: Long get() = thumbOffset + thumbLength
         val imageOffset: Long get() = metaOffset + metaLength
     }
@@ -101,9 +127,87 @@ object VaultFormat {
         out.flush()
     }
 
+    /**
+     * Writes a video. The media is streamed from [media] and sealed in chunks,
+     * so nothing here holds more than a couple of megabytes whatever the size
+     * of the clip. [plainMediaLength] has to be known up front because the
+     * header, which states the section's stored length, is written first.
+     */
+    fun writeVideo(
+        out: OutputStream,
+        key: SecretKey,
+        meta: Meta,
+        thumbnail: ByteArray,
+        media: InputStream,
+        plainMediaLength: Long,
+        createdAtEpochMillis: Long = System.currentTimeMillis(),
+        chunkSize: Int = ChunkedMedia.DEFAULT_CHUNK_SIZE,
+    ) {
+        val fileId = requireNotNull(meta.fileId) { "a video needs a file id" }
+        require(plainMediaLength > 0) { "a video needs some media" }
+
+        val sealedThumb = Crypto.encrypt(key, thumbnail, AAD_THUMB)
+        val sealedMeta = Crypto.encrypt(key, encodeVideoMeta(meta), AAD_META)
+        val chunks = (plainMediaLength + chunkSize - 1) / chunkSize
+        val storedMedia = plainMediaLength + chunks * ChunkedMedia.OVERHEAD
+
+        val header = ByteArray(VIDEO_HEADER_BYTES)
+        MAGIC.copyInto(header, 0)
+        writeShort(header, 4, VIDEO_VERSION)
+        writeShort(header, 6, VIDEO_HEADER_BYTES)
+        writeLong(header, 8, createdAtEpochMillis)
+        writeInt(header, 16, sealedThumb.size)
+        writeInt(header, 20, sealedMeta.size)
+        writeLong(header, 24, storedMedia)
+        writeInt(header, 32, chunkSize)
+        writeInt(header, 36, crc32(header, 0, 36))
+
+        out.write(header)
+        out.write(sealedThumb)
+        out.write(sealedMeta)
+        val written = ChunkedMedia.encrypt(media, out, key, fileId, chunkSize)
+        if (written != storedMedia) {
+            // The source was not the length the caller said it was. The header
+            // already on disk is therefore wrong, and the file must not be kept.
+            throw IOException("media was $written bytes sealed, header promised $storedMedia")
+        }
+        out.flush()
+    }
+
+    /** Random access to a video's plaintext, for a player or an export. */
+    fun openVideo(file: RandomAccessFile, key: SecretKey, header: Header, meta: Meta): ChunkedMedia.Reader {
+        if (!header.isVideo) throw MalformedFileException("not a video file")
+        val fileId = meta.fileId ?: throw MalformedFileException("video metadata has no file id")
+        if (header.imageOffset + header.mediaLength > file.length()) {
+            throw MalformedFileException("media section runs past EOF")
+        }
+        return ChunkedMedia.Reader(
+            file = file,
+            mediaOffset = header.imageOffset,
+            storedLength = header.mediaLength,
+            key = key,
+            fileId = fileId,
+            chunkSize = chunkSizeOf(file),
+        )
+    }
+
+    private fun chunkSizeOf(file: RandomAccessFile): Int {
+        file.seek(32)
+        return file.readInt()
+    }
+
     fun readHeader(file: RandomAccessFile): Header {
         if (file.length() < HEADER_BYTES) throw MalformedFileException("shorter than a header")
-        val header = ByteArray(HEADER_BYTES)
+        val start = ByteArray(HEADER_BYTES)
+        file.seek(0)
+        file.readFully(start)
+
+        // The version says how long the header really is.
+        val isVideo = start.copyOf(4).contentEquals(MAGIC) && readShort(start, 4) == VIDEO_VERSION
+        if (!isVideo) return parseHeader(start)
+
+        if (file.length() < VIDEO_HEADER_BYTES) throw MalformedFileException("shorter than a header")
+        val header = ByteArray(VIDEO_HEADER_BYTES)
         file.seek(0)
         file.readFully(header)
         return parseHeader(header)
@@ -114,10 +218,11 @@ object VaultFormat {
         for (i in MAGIC.indices) {
             if (header[i] != MAGIC[i]) throw MalformedFileException("not a .fwl file")
         }
+        val version = readShort(header, 4)
+        if (version == VIDEO_VERSION) return parseVideoHeader(header)
+
         val stored = readInt(header, 28)
         if (stored != crc32(header, 0, 28)) throw MalformedFileException("header CRC mismatch")
-
-        val version = readShort(header, 4)
         if (version != VERSION) throw MalformedFileException("unsupported .fwl version $version")
 
         val thumb = readInt(header, 16)
@@ -134,14 +239,43 @@ object VaultFormat {
         )
     }
 
+    private fun parseVideoHeader(header: ByteArray): Header {
+        if (header.size < VIDEO_HEADER_BYTES) throw MalformedFileException("shorter than a header")
+        if (readInt(header, 36) != crc32(header, 0, 36)) throw MalformedFileException("header CRC mismatch")
+
+        val thumb = readInt(header, 16)
+        val meta = readInt(header, 20)
+        val media = readLong(header, 24)
+        val chunkSize = readInt(header, 32)
+        if (thumb < 0 || meta < 0 || media <= 0) throw MalformedFileException("bad section length")
+        if (chunkSize < 1024 || chunkSize > 64 * 1024 * 1024) {
+            throw MalformedFileException("implausible chunk size $chunkSize")
+        }
+
+        return Header(
+            version = VIDEO_VERSION,
+            createdAtEpochMillis = readLong(header, 8),
+            thumbLength = thumb,
+            metaLength = meta,
+            imageLength = 0,
+            mediaLength = media,
+        )
+    }
+
     fun readThumbnail(file: RandomAccessFile, key: SecretKey, header: Header): ByteArray =
         Crypto.decrypt(key, section(file, header.thumbOffset, header.thumbLength), AAD_THUMB)
 
-    fun readMeta(file: RandomAccessFile, key: SecretKey, header: Header): Meta =
-        decodeMeta(Crypto.decrypt(key, section(file, header.metaOffset, header.metaLength), AAD_META))
+    fun readMeta(file: RandomAccessFile, key: SecretKey, header: Header): Meta {
+        val plain = Crypto.decrypt(key, section(file, header.metaOffset, header.metaLength), AAD_META)
+        return if (header.isVideo) decodeVideoMeta(plain) else decodeMeta(plain)
+    }
 
-    fun readImage(file: RandomAccessFile, key: SecretKey, header: Header): ByteArray =
-        Crypto.decrypt(key, section(file, header.imageOffset, header.imageLength), AAD_IMAGE)
+    fun readImage(file: RandomAccessFile, key: SecretKey, header: Header): ByteArray {
+        // A video has no single image blob; asking for one is a caller bug,
+        // and trying anyway would mean a multi-gigabyte allocation.
+        if (header.isVideo) throw MalformedFileException("a video is read through openVideo")
+        return Crypto.decrypt(key, section(file, header.imageOffset, header.imageLength), AAD_IMAGE)
+    }
 
     private fun section(file: RandomAccessFile, offset: Long, length: Int): ByteArray {
         if (offset + length > file.length()) throw MalformedFileException("section runs past EOF")
@@ -179,6 +313,29 @@ object VaultFormat {
                 height = input.readInt(),
                 sourceBytes = input.readLong(),
                 capturedAtEpochMillis = input.readLong(),
+            )
+        }
+
+    internal fun encodeVideoMeta(meta: Meta): ByteArray {
+        val buffer = ByteArrayOutputStream()
+        DataOutputStream(buffer).use { out ->
+            out.write(encodeMeta(meta))
+            out.writeLong(meta.durationMillis)
+            out.write(requireNotNull(meta.fileId))
+        }
+        return buffer.toByteArray()
+    }
+
+    internal fun decodeVideoMeta(bytes: ByteArray): Meta =
+        DataInputStream(bytes.inputStream()).use { input ->
+            Meta(
+                displayName = input.readUTF(),
+                width = input.readInt(),
+                height = input.readInt(),
+                sourceBytes = input.readLong(),
+                capturedAtEpochMillis = input.readLong(),
+                durationMillis = input.readLong(),
+                fileId = ByteArray(ChunkedMedia.FILE_ID_BYTES).also { input.readFully(it) },
             )
         }
 
