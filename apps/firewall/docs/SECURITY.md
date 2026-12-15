@@ -104,6 +104,39 @@ resolution: a photo that is not a JPEG, and a JPEG that needs rotating.
 Anything imported before this changed is still capped at 3072px; that is not
 reversible, and the cap applied to it when it was stored.
 
+**Video.** Space Flight also holds video. Three things differ from photos and
+are worth knowing.
+
+*It is downsized.* A clip whose short edge is over 720 pixels is transcoded
+down to 720 on the way in, using the phone's own encoders. That is deliberate
+and not reversible: the stored clip is the smaller one. If the phone cannot
+transcode a particular clip, it is kept at the size it arrived rather than
+refused.
+
+*It passes through a file in the clear.* A photo is handled in memory; a clip
+is too big, and both the transcoder and the scrubber need a real file. So for
+the length of an import the video sits unencrypted in the app's private cache
+directory, which no other app can read. It is overwritten and removed when the
+import ends, whether it worked or not, and anything left by a crash is cleared
+the next time the vault opens. This is the one moment a video exists on disk
+unencrypted inside the app.
+
+*Its metadata is removed differently.* An MP4 keeps location, device and
+capture details in `udta` and `meta` boxes, and creation times in several
+headers. They cannot simply be cut out - the file's sample tables hold
+absolute byte offsets, and every one would be wrong by the size of the hole.
+So each such box is retyped to `free`, which players skip, and its contents
+overwritten with zeros, and the timestamps are cleared in place. A file this
+app cannot parse as MP4 is refused rather than stored uncleaned.
+
+Playback decrypts the chunks the player asks for, as it asks. Nothing is
+written out in the clear to play a video.
+
+**Folders and names.** Folder names, and any name you give an item, are kept
+in one sealed index file under the same key as everything else; none of it is
+readable on disk. Deleting a folder only unfiles what was in it. There is no
+way to lose a photo by organising.
+
 **Auto-lock.** The key is dropped from memory when the app leaves the screen —
 no timer. The one exception is a two-minute grace window while the system photo
 picker is in front, because the picker is another app and the vault would

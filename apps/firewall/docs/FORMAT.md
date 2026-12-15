@@ -100,3 +100,76 @@ The version field is checked and an unknown version is refused outright rather
 than guessed at. A version 2 that adds a section would add its length field
 inside a longer header, which is why `headerLength` is in the header and why
 section offsets are computed from it rather than hardcoded.
+
+## Version 2: video
+
+A video is the same container with two differences, and photos are still
+written as version 1, byte for byte as before.
+
+```
+offset  size  contents
+     0     4  magic, ASCII "FWL1"
+     4     2  format version = 2
+     6     2  header length = 40
+     8     8  created-at, epoch millis
+    16     4  thumbnail section length
+    20     4  metadata section length
+    24     8  media section length, u64
+    32     4  chunk size in bytes (1 MiB)
+    36     4  CRC-32 of bytes 0..35
+```
+
+The media length is 64 bits because a clip outgrows what a signed 32-bit
+length can describe. And the media section is not one sealed blob but a run of
+chunks:
+
+```
+chunk := nonce (12) || ciphertext (<= chunk size) || GCM tag (16)
+```
+
+A photo can be decrypted whole. A clip cannot: it does not fit in memory, and
+GCM yields nothing trustworthy until the entire ciphertext has been processed,
+so a single blob would allow neither streaming nor seeking. Chunked, a player
+asks for a byte range and only the chunks covering it are decrypted.
+
+Chunking gives up, for free, the guarantee that the pieces are the right ones
+in the right order. Each chunk's additional authenticated data puts it back:
+
+```
+"fwl/chunk" || file id (16 random bytes) || chunk index (u64) || is-last (1 byte)
+```
+
+- the **file id** stops a chunk being lifted into another file under the same key;
+- the **index** stops chunks being reordered;
+- the **is-last** flag stops whole chunks being cut off the end, which would
+  otherwise leave every remaining chunk individually valid.
+
+The file id is stored in the sealed metadata record, so it is authenticated
+too. The video metadata record is the photo one followed by:
+
+```
+i64   duration, millis
+16    file id
+```
+
+`ChunkedMediaTest` asserts each of those three properties by doing the attack.
+
+## The index
+
+Folders, and the names and places the owner has given things, are not in the
+`.fwl` files at all. They live in one small sealed file, `index.fwx`, in the
+same directory: AES-256-GCM under the vault key, AAD `fwl/index`.
+
+```
+i32   format = 1
+i32   folder count
+        UTF id, UTF name, i64 created-at        (per folder)
+i32   item count
+        UTF item id, UTF name or "", UTF folder id or ""   (per item)
+```
+
+Keeping this out of the media files means renaming or moving something
+rewrites a few hundred bytes rather than a file that may be gigabytes, and it
+means none of this changed how photos are stored. Losing the index loses the
+organisation and nothing else: every item falls back to unfiled, under the
+name it was imported with.

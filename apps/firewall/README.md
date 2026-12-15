@@ -1,6 +1,16 @@
 # Firewall
 
-A private photo vault for Android, hidden behind a playable Tetris game.
+A private vault for Android, hidden behind a playable game. One codebase
+builds two separate apps:
+
+| App | Decoy | Holds | Application ID |
+|---|---|---|---|
+| **Blockfall** | Tetris | photos | `nz.corefocus.firewall` |
+| **Space Flight** | a ship flown between rocks | photos and video | `nz.corefocus.firewall.space` |
+
+They install side by side and share nothing at runtime: each has its own
+storage, its own Keystore entry, its own passcode and its own vault, and
+neither can read the other's files.
 
 **This is not part of THE BOWOTTO.** It shares a repository and nothing else —
 no shared code, no shared build, and the plugin tree is untouched. See
@@ -22,6 +32,11 @@ you handed it to. Firewall is built for that, not for a forensics lab.
 - After an import, the app offers to delete the originals from Gallery in one
   system dialog. The vault copy stays until you delete it from inside the vault
   — the two deletions are separate, on purpose.
+- **Folders.** Make them, name them, rename them; hold an item to rename it or
+  move it. Deleting a folder only unfiles what was in it.
+- **Video** (Space Flight only). Clips are downsized to 720p on the way in,
+  stripped of location and device metadata, sealed in chunks, and played
+  straight out of the vault without ever being written out in the clear.
 - The vault locks itself the moment the app leaves the screen.
 - **SAVE OUT** in the viewer writes a photo back out to wherever you pick, at
   the full stored resolution. That copy is a plain unencrypted JPEG.
@@ -39,8 +54,9 @@ generate). Either:
 
   ```sh
   cd apps/firewall
-  gradle :app:assembleDebug        # APK at app/build/outputs/apk/debug/
-  gradle :app:testDebugUnitTest    # the unit tests
+  gradle :app:assembleDebug              # both APKs, under app/build/outputs/apk/<flavour>/debug/
+  gradle :app:assembleSpaceDebug         # just Space Flight
+  gradle :app:testBlocksDebugUnitTest    # the unit tests
   ```
 
 Targets API 34, minimum API 26 (Android 8). Kotlin 2.0.21, Compose, no other
@@ -48,7 +64,7 @@ third-party libraries. The debug APK is about 9.2 MB.
 
 ## Testing
 
-28 unit tests, no device needed. They cover the four things worth proving:
+69 unit tests, no device needed. They cover:
 
 - **`VaultFormatTest`** — the container round-trips; a foreign key cannot open a
   section; a section cannot be moved into another slot; a single flipped header
@@ -61,12 +77,23 @@ third-party libraries. The debug APK is about 9.2 MB.
 - **`TetrisEngineTest`** — pieces stay inside the well, the seven-bag deals
   fairly, hold swaps once per piece, the game actually ends, and the gravity
   delay never reaches zero.
+- **`SpaceFlightEngineTest`** — every gap the generator deals is reachable
+  from the one before, a simple autopilot survives four minutes on eight
+  seeds, and a long frame gap cannot carry the ship through a rock.
+- **`VaultIndexTest`** — folders, moves and renames survive reopening, nothing
+  in the index is readable on disk, and deleting a folder deletes no items.
+- **`ChunkedMediaTest`** — video chunks cannot be moved between files,
+  reordered or cut off the end, and any byte range reads back correctly.
+- **`Mp4ScrubberTest`** — run on a real ffmpeg clip: location, title and
+  camera gone, timestamps cleared, length and media data unchanged.
+- **`JpegMetadataTest`** — EXIF segments removed from a JPEG, pixels and
+  colour profile untouched.
 - **`ScreenPrivacyPolicyTest`** — the four-cell table deciding when
   `FLAG_SECURE` applies, so allowing screenshots cannot quietly start leaking
   the vault into the task switcher.
 
-16 more live in `app/src/androidTest/` and only run on a device or emulator,
-covering the three areas the unit suite structurally cannot reach:
+40 more live in `app/src/androidTest/` and only run on a device or emulator,
+covering what the unit suite structurally cannot reach:
 
 - **`KeystoreVaultTest`** — the real Android Keystore. Seal round-trips, a
   foreign Keystore key cannot unseal, a vault survives a cold start, and
@@ -80,6 +107,13 @@ covering the three areas the unit suite structurally cannot reach:
 - **`ExportTest`** — a photo comes back out as a usable JPEG at full stored
   size, and byte-identically across two exports, which is what pins export to
   handing over the stored bytes rather than recompressing them.
+
+- **`ExportTest`** — a photo leaves the vault as the stored bytes, verbatim.
+- **`OrganiseTest`** — folders, moves and renames through the real repository,
+  across a lock and unlock.
+- **`VideoTest`** — a real clip imports, is downsized to 720p, loses its
+  location and camera tags, and is played by the platform's own player
+  straight out of the vault, with no work file left behind.
 
 These exist because all three bugs that ever reached a phone were in code no
 desktop test could execute — see [docs/SECURITY.md](docs/SECURITY.md). CI runs
@@ -102,13 +136,21 @@ crypto/VaultKeyManager.kt   set up, unlock, change passcode, lockout policy
 game/TetrisEngine.kt        the game, pure Kotlin
 game/TetrisShapes.kt        the tetromino tables, shared with the renderer
 game/TetrisScreen.kt        the board, the controls, and the gold chip
-game/TetrisActivity.kt      the launcher activity — the only exported component
+game/SpaceFlightEngine.kt   the other game, also pure Kotlin
+game/SpaceFlightScreen.kt   its field, and its gold chip
+game/DecoyActivity.kt       the launcher activity — picks the game by flavour
 lock/PasscodeScreen.kt      the pad, the lockout countdown, first-run setup
 util/ScreenPrivacy.kt       screenshots on, recents thumbnail off - unit tested
 util/AppSettings.kt         the owner's preferences
 vault/VaultFormat.kt        the .fwl container
 vault/ImageNormaliser.kt    full-resolution import; lossless where it can be
 vault/JpegMetadata.kt       cuts EXIF out of a JPEG without touching its pixels
+vault/VaultIndex.kt         folders, moves and renames, in one sealed file
+vault/ChunkedMedia.kt       streaming, seekable encryption for video
+vault/Mp4Scrubber.kt        zeroes location and device metadata in place
+vault/VideoImporter.kt      copy in, downsize, scrub, measure
+vault/VideoDownsizer.kt     720p transcode through the platform codecs
+vault/VideoPlayerScreen.kt  playback out of the vault
 vault/VaultRepository.kt    the gallery on disk
 vault/VaultScreen.kt        the grid; ViewerScreen.kt the full-screen view
 ```
@@ -146,7 +188,8 @@ runs the unit tests and then `assembleDebug` on every push that touches
 From the phone:
 
 1. Open the run: **Actions → Build Firewall APK** in GitHub, newest run.
-2. Scroll to **Artifacts** and tap `firewall-debug-apk`. GitHub serves it as a
+2. Scroll to **Artifacts** and tap `blockfall-debug-apk` or
+   `spaceflight-debug-apk` — or both; they install side by side. GitHub serves it as a
    `.zip` — every artifact is zipped, there is no way to skip that.
 3. Open the download, extract `app-debug.apk`. Samsung's My Files handles the
    zip; tap the APK inside it.

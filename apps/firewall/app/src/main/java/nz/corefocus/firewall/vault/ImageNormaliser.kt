@@ -74,7 +74,9 @@ object ImageNormaliser {
         val rotation = readOrientation(context, source)
         val thumbnailJpeg = buildThumbnail(context, source, bounds, rotation) ?: return null
 
-        val name = displayNameOf(context, source) ?: "Photo"
+        val name = displayNameOf(context, source)
+            ?: source.lastPathSegment?.takeIf { it.isNotBlank() }
+            ?: "Photo"
         val sourceSize = sizeOf(context, source)
 
         // The lossless path, taken whenever it can be: an upright JPEG keeps

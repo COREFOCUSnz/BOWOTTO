@@ -90,7 +90,11 @@ object VideoImporter {
 
             return Prepared(
                 file = working,
-                displayName = displayNameOf(context, source) ?: "Video",
+                // A picker URI answers the name query; a plain file URI does
+                // not, but its last path segment is the file's name.
+                displayName = displayNameOf(context, source)
+                    ?: source.lastPathSegment?.takeIf { it.isNotBlank() }
+                    ?: "Video",
                 width = probe.width,
                 height = probe.height,
                 durationMillis = probe.durationMillis,
