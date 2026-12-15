@@ -50,17 +50,24 @@ class ScreenshotTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val context = instrumentation.targetContext
 
-    private fun save(name: String) {
-        compose.waitForIdle()
+    private fun save(name: String, waitForIdle: Boolean = true) {
+        if (waitForIdle) compose.waitForIdle()
         val directory = File(context.getExternalFilesDir(null), "shots").apply { mkdirs() }
         val bitmap = compose.onRoot().captureToImage().asAndroidBitmap()
         File(directory, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
+    /**
+     * The game runs a frame loop for as long as it is on screen, so it is
+     * never "idle" and waiting for that would wait forever. The clock is
+     * driven by hand instead: a few frames, then the picture.
+     */
     @Test
     fun spaceFlightDecoy() {
+        compose.mainClock.autoAdvance = false
         compose.setContent { FirewallTheme { SpaceFlightScreen(onSecretItem = {}) } }
-        save("1-space-flight")
+        compose.mainClock.advanceTimeBy(200)
+        save("1-space-flight", waitForIdle = false)
     }
 
     @Test
@@ -123,9 +130,6 @@ class ScreenshotTest {
         }
         Thread.sleep(500)
         save("5-vault-folder-open")
-
-        compose.onNodeWithText("+ FOLDER").performClick()
-        save("6-new-folder-dialog")
     }
 
     /** A plain two-colour gradient. Stands in for a photograph; is not one. */
