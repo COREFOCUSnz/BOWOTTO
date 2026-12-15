@@ -33,7 +33,7 @@ key, each with its own additional authenticated data:
 |-----------|--------------|---------------------------------|
 | thumbnail | `fwl/thumb`  | JPEG, long edge 384px, q80      |
 | metadata  | `fwl/meta`   | the record below                |
-| image     | `fwl/image`  | JPEG, long edge 3072px, q92     |
+| image     | `fwl/image`  | JPEG at the source's resolution |
 
 ### Metadata record
 
@@ -78,7 +78,14 @@ entries hold the same picture.
 
 ## What is deliberately not stored
 
-The import path decodes the source to pixels and re-encodes it. Nothing from
+Photos are stored at full resolution. An upright JPEG keeps its own
+compressed data, with the metadata segments cut out by `JpegMetadata` — no
+decode, no re-encode, nothing lost. Anything else (HEIC, PNG, or a JPEG whose
+EXIF says it needs rotating) is decoded, turned upright and re-encoded at full
+size, which costs one generation of quality and is the price of getting the
+rotation into the pixels before the tag describing it goes away.
+
+On that second path, the re-encode is also what removes the metadata. Nothing from
 the original file's metadata survives that: no GPS coordinates, no capture
 time, no camera make, model or serial, no lens data, and no camera-embedded
 preview thumbnail. EXIF orientation is read before the re-encode and applied to

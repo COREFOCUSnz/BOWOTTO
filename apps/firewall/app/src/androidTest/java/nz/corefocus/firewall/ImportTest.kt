@@ -9,7 +9,7 @@ import androidx.exifinterface.media.ExifInterface
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import nz.corefocus.firewall.crypto.Crypto
-import nz.corefocus.firewall.vault.ImageNormaliser
+import nz.corefocus.firewall.vault.JpegMetadata
 import nz.corefocus.firewall.vault.VaultRepository
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -18,6 +18,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.io.ByteArrayOutputStream
 import java.io.File
 import javax.crypto.SecretKey
 
@@ -68,15 +69,42 @@ class ImportTest {
         assertEquals(900, full.height)
     }
 
-    /** The long edge is capped, so a big camera frame must come back smaller. */
+    /**
+     * Photos keep every pixel they arrived with. This asserted the opposite
+     * while imports were capped at 3072px; that cap was a memory decision, and
+     * it cost a phone photo about half its resolution permanently.
+     */
     @Test
-    fun anOversizeFrameIsCappedOnTheLongEdge() {
+    fun aLargeFrameKeepsItsFullResolution() {
         val id = repository.import(sourceImage(5000, 2500))
         assertNotNull(id)
 
         val entry = repository.list().single()
-        assertEquals(ImageNormaliser.MAX_EDGE, entry.width)
-        assertTrue("aspect ratio was not preserved", entry.height in 1530..1545)
+        assertEquals(5000, entry.width)
+        assertEquals(2500, entry.height)
+    }
+
+    /**
+     * The lossless path, asserted the only way that actually settles it: the
+     * stored bytes are the source's own compressed data with the metadata
+     * segments cut out. Byte equality against [JpegMetadata.strip] cannot hold
+     * if anything decoded and re-encoded along the way.
+     */
+    @Test
+    fun anUprightJpegIsStoredWithoutReEncoding() {
+        val file = File(context.cacheDir, "lossless.jpg")
+        file.outputStream().use { bitmap(1400, 1050).compress(Bitmap.CompressFormat.JPEG, 95, it) }
+
+        val id = repository.import(Uri.fromFile(file))
+        assertNotNull(id)
+
+        val stored = ByteArrayOutputStream().also { repository.exportTo(id!!, it) }.toByteArray()
+        val expected = JpegMetadata.strip(file.readBytes())
+        assertNotNull("the fixture was not recognised as a JPEG", expected)
+        assertTrue(
+            "the stored photo was re-encoded rather than kept",
+            stored.contentEquals(expected!!),
+        )
     }
 
     /**
@@ -93,15 +121,24 @@ class ImportTest {
             assertNotNull("the fixture never had GPS to strip", exif.latLong)
             assertEquals("FictionalCam", exif.getAttribute(ExifInterface.TAG_MAKE))
         }
+        assertTrue(
+            "the fixture should carry an APP1 segment to remove",
+            JpegMetadata.strip(source.readBytes())!!.size < source.readBytes().size,
+        )
 
         val id = repository.import(Uri.fromFile(source))
         assertNotNull(id)
 
-        // Read the EXIF of what actually came out of the vault.
+        // Export the stored bytes verbatim. An earlier version of this test
+        // decoded to a Bitmap and recompressed it first, which was useless:
+        // Bitmap.compress never writes EXIF, so the file had no metadata
+        // whatever the vault was holding, and the assertions below could not
+        // fail. Now that imports keep the original compressed data, a fault in
+        // the stripper would put real GPS in the vault - so this has to read
+        // what is actually stored.
         val stored = File(context.cacheDir, "decrypted.jpg")
-        stored.outputStream().use { out ->
-            repository.image(id!!)!!.compress(Bitmap.CompressFormat.JPEG, 95, out)
-        }
+        stored.outputStream().use { out -> repository.exportTo(id!!, out) }
+
         ExifInterface(stored.absolutePath).let { exif ->
             assertNull("GPS survived the import", exif.latLong)
             assertNull("camera make survived", exif.getAttribute(ExifInterface.TAG_MAKE))

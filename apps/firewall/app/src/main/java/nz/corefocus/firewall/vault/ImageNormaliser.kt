@@ -10,35 +10,53 @@ import android.provider.OpenableColumns
 import android.util.Log
 import androidx.exifinterface.media.ExifInterface
 import java.io.ByteArrayOutputStream
+import kotlin.math.sqrt
 
 /**
- * Turns whatever the photo picker hands back into the flat, anonymous pixels
- * the vault stores.
+ * Turns whatever the photo picker hands back into what the vault stores.
  *
- * Three things happen here, in this order, and each matters:
+ * Photos are kept at their original resolution. They were capped at 3072px for
+ * a while, which was a memory decision rather than a privacy one, and it cost
+ * a 12MP phone photo about half its pixels permanently - the stored copy is
+ * the only copy once the original leaves Gallery. Video is the case where
+ * downsizing earns its keep; a still is not.
  *
- *  1. Downsample. A 108MP Samsung frame decoded at full size is a 400MB
- *     allocation and an instant OOM, so the decode is sampled down on the way
- *     in and never holds more than [MAX_EDGE] on the long edge.
- *  2. Rotate. EXIF orientation is applied to the pixels now, because the
- *     output has no EXIF for a viewer to read later.
- *  3. Re-encode. Fresh JPEG bytes, which is what drops the metadata: GPS,
- *     capture time, device serial, lens, and the camera's own embedded
- *     preview thumbnail (which otherwise survives edits and crops).
+ * There are two paths, and which one runs decides whether the import costs any
+ * quality at all:
+ *
+ *  1. **Lossless.** An upright JPEG - which is nearly every photo a phone
+ *     takes - keeps its compressed data exactly as it is, with the metadata
+ *     segments cut out by [JpegMetadata]. No decode, no re-encode, no
+ *     generation lost, and no large allocation either.
+ *  2. **Re-encode.** Anything else: HEIC, PNG, or a JPEG whose EXIF says it
+ *     needs rotating. Decoded, turned upright, and written back out as a JPEG
+ *     at full resolution. That spends one generation of quality, which is the
+ *     price of correctness - the rotation has to go into the pixels, because
+ *     the EXIF tag that described it is about to be removed.
+ *
+ * The second path is also the only one that can run out of memory, so it is
+ * the only one with a ceiling, and the ceiling is computed from the heap
+ * rather than guessed at.
  */
 object ImageNormaliser {
 
-    /** Long-edge cap. Generous enough that a full-screen view still looks native. */
-    const val MAX_EDGE = 3072
-
     const val THUMBNAIL_EDGE = 384
-    const val IMAGE_QUALITY = 92
+    const val IMAGE_QUALITY = 95
     const val THUMBNAIL_QUALITY = 80
+
+    /**
+     * Never decode a bitmap larger than the heap can stand. A 108MP frame at
+     * four bytes a pixel is over 400MB; phone heaps are a fraction of that.
+     */
+    const val MIN_DECODE_EDGE = 2048
+    const val MAX_DECODE_EDGE = 12_000
 
     data class Normalised(
         val meta: VaultFormat.Meta,
         val imageJpeg: ByteArray,
         val thumbnailJpeg: ByteArray,
+        /** False when the import had to re-encode, so the caller can say so. */
+        val wasLossless: Boolean,
     )
 
     fun normalise(context: Context, source: Uri): Normalised? {
@@ -53,44 +71,66 @@ object ImageNormaliser {
         }
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
 
-        val decodeOptions = BitmapFactory.Options().apply {
-            inSampleSize = sampleSizeFor(bounds.outWidth, bounds.outHeight, MAX_EDGE)
-            inPreferredConfig = Bitmap.Config.ARGB_8888
-        }
-        val decoded = try {
-            resolver.openInputStream(source)?.use { BitmapFactory.decodeStream(it, null, decodeOptions) }
-        } catch (e: OutOfMemoryError) {
-            Log.w(TAG, "out of memory decoding source image")
-            null
-        } catch (e: Exception) {
-            Log.w(TAG, "could not decode source image", e)
-            null
-        } ?: return null
-
         val rotation = readOrientation(context, source)
-        val upright = applyRotation(decoded, rotation)
-        val scaled = scaleToFit(upright, MAX_EDGE)
-        val thumbnail = scaleToFit(scaled, THUMBNAIL_EDGE)
+        val thumbnailJpeg = buildThumbnail(context, source, bounds, rotation) ?: return null
 
-        val imageJpeg = scaled.toJpeg(IMAGE_QUALITY)
-        val thumbnailJpeg = thumbnail.toJpeg(THUMBNAIL_QUALITY)
+        val name = displayNameOf(context, source) ?: "Photo"
+        val sourceSize = sizeOf(context, source)
+
+        // The lossless path, taken whenever it can be: an upright JPEG keeps
+        // its own compressed bytes.
+        if (rotation == 0) {
+            val original = readAllBytes(context, source)
+            val stripped = original?.let { JpegMetadata.strip(it) }
+            if (stripped != null) {
+                return Normalised(
+                    meta = VaultFormat.Meta(
+                        displayName = name,
+                        width = bounds.outWidth,
+                        height = bounds.outHeight,
+                        sourceBytes = sourceSize,
+                        capturedAtEpochMillis = System.currentTimeMillis(),
+                    ),
+                    imageJpeg = stripped,
+                    thumbnailJpeg = thumbnailJpeg,
+                    wasLossless = true,
+                )
+            }
+        }
+
+        // Everything else: decode, turn upright, re-encode at full size.
+        val decoded = decodeWithin(context, source, bounds, safeDecodeEdge()) ?: return null
+        val upright = applyRotation(decoded, rotation)
+        val imageJpeg = upright.toJpeg(IMAGE_QUALITY)
 
         val meta = VaultFormat.Meta(
-            displayName = displayNameOf(context, source) ?: "Photo",
-            width = scaled.width,
-            height = scaled.height,
-            sourceBytes = sizeOf(context, source),
+            displayName = name,
+            width = upright.width,
+            height = upright.height,
+            sourceBytes = sourceSize,
             // Deliberately now, not the EXIF capture date. The capture date is
-            // part of what the owner is hiding, and it is about to be stripped.
+            // part of what the owner is hiding, and it is about to be dropped.
             capturedAtEpochMillis = System.currentTimeMillis(),
         )
 
-        if (thumbnail !== scaled) thumbnail.recycle()
-        if (scaled !== upright) scaled.recycle()
         if (upright !== decoded) upright.recycle()
         decoded.recycle()
 
-        return Normalised(meta, imageJpeg, thumbnailJpeg)
+        return Normalised(meta, imageJpeg, thumbnailJpeg, wasLossless = false)
+    }
+
+    /**
+     * The largest square bitmap worth decoding on this device: a quarter of the
+     * maximum heap, at four bytes a pixel.
+     *
+     * Pure, so the arithmetic is testable without a device.
+     */
+    internal fun safeDecodeEdge(
+        maxHeapBytes: Long = Runtime.getRuntime().maxMemory(),
+    ): Int {
+        val budgetPixels = (maxHeapBytes / 4) / 4
+        val edge = sqrt(budgetPixels.toDouble()).toInt()
+        return edge.coerceIn(MIN_DECODE_EDGE, MAX_DECODE_EDGE)
     }
 
     /** Largest power-of-two sample size that still leaves the long edge at or above [maxEdge]. */
@@ -103,6 +143,60 @@ object ImageNormaliser {
         }
         return sample
     }
+
+    /**
+     * The thumbnail is always decoded, on both paths, but sampled hard on the
+     * way in - so a 108MP source costs a few megabytes here, not four hundred.
+     */
+    private fun buildThumbnail(
+        context: Context,
+        source: Uri,
+        bounds: BitmapFactory.Options,
+        rotation: Int,
+    ): ByteArray? {
+        val decoded = decodeWithin(context, source, bounds, THUMBNAIL_EDGE) ?: return null
+        val upright = applyRotation(decoded, rotation)
+        val scaled = scaleToFit(upright, THUMBNAIL_EDGE)
+        val jpeg = scaled.toJpeg(THUMBNAIL_QUALITY)
+
+        if (scaled !== upright) scaled.recycle()
+        if (upright !== decoded) upright.recycle()
+        decoded.recycle()
+        return jpeg
+    }
+
+    private fun decodeWithin(
+        context: Context,
+        source: Uri,
+        bounds: BitmapFactory.Options,
+        maxEdge: Int,
+    ): Bitmap? {
+        val options = BitmapFactory.Options().apply {
+            inSampleSize = sampleSizeFor(bounds.outWidth, bounds.outHeight, maxEdge)
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+        }
+        return try {
+            context.contentResolver.openInputStream(source)
+                ?.use { BitmapFactory.decodeStream(it, null, options) }
+        } catch (e: OutOfMemoryError) {
+            Log.w(TAG, "out of memory decoding source image")
+            null
+        } catch (e: Exception) {
+            Log.w(TAG, "could not decode source image", e)
+            null
+        }
+    }
+
+    private fun readAllBytes(context: Context, source: Uri): ByteArray? =
+        try {
+            context.contentResolver.openInputStream(source)?.use { it.readBytes() }
+        } catch (e: OutOfMemoryError) {
+            Log.w(TAG, "source image is too large to hold in memory")
+            null
+        } catch (e: Exception) {
+            Log.w(TAG, "could not read source image", e)
+            null
+        }
 
     private fun readOrientation(context: Context, source: Uri): Int =
         try {

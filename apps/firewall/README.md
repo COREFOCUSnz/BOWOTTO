@@ -16,7 +16,7 @@ you handed it to. Firewall is built for that, not for a forensics lab.
   Settings → Apps.
 - **Long-press the small gold chip** below the stats column and a passcode pad
   appears. The correct passcode opens the gallery. Nothing else does.
-- Photos you add are re-encoded and encrypted into `.fwl` files in the app's
+- Photos you add are stored at full resolution and encrypted into `.fwl` files in the app's
   private storage. Samsung Gallery, Files, the media scanner, a USB browse and
   every other app on the phone see nothing.
 - After an import, the app offers to delete the originals from Gallery in one
@@ -107,7 +107,8 @@ lock/PasscodeScreen.kt      the pad, the lockout countdown, first-run setup
 util/ScreenPrivacy.kt       screenshots on, recents thumbnail off - unit tested
 util/AppSettings.kt         the owner's preferences
 vault/VaultFormat.kt        the .fwl container
-vault/ImageNormaliser.kt    downsample, rotate, re-encode, strip every EXIF tag
+vault/ImageNormaliser.kt    full-resolution import; lossless where it can be
+vault/JpegMetadata.kt       cuts EXIF out of a JPEG without touching its pixels
 vault/VaultRepository.kt    the gallery on disk
 vault/VaultScreen.kt        the grid; ViewerScreen.kt the full-screen view
 ```

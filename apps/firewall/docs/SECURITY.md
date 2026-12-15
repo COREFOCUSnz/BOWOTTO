@@ -38,8 +38,22 @@ passcode never weakens the file encryption itself.
 storage, invisible to other apps, never indexed by the media scanner, excluded
 from cloud backup and device-to-device transfer. See [FORMAT.md](FORMAT.md).
 
-**Metadata.** Imports are decoded to pixels and re-encoded, which drops GPS,
-capture time, camera serial and the camera's embedded preview thumbnail.
+**Metadata.** GPS, capture time, camera make and model, lens, and the
+camera's own embedded preview thumbnail are all removed on import.
+
+How that happens changed when photos stopped being downsized. While every
+import was decoded and re-encoded, losing EXIF was free — a fresh encode has
+no metadata to carry. Keeping the original compressed data means the stripping
+is now deliberate code (`vault/JpegMetadata.kt`), which walks the JPEG's
+segments and drops APP1 (EXIF and XMP), APP13 (the Photoshop/IPTC block) and
+COM, copying everything else byte for byte. The colour segments — JFIF, ICC,
+Adobe — are kept on purpose; a metadata stripper that quietly changed how
+photos look would be a poor trade.
+
+Being deliberate code, it can be wrong, so it is tested on bytes rather than
+inferred. A photo whose EXIF says it needs rotating takes the re-encode path
+instead: the rotation has to go into the pixels, because the tag describing it
+is about to be removed.
 
 **Screenshots.** Allowed, by default, inside the app — the owner asked for
 this and it is their call. What is *not* allowed either way is the vault
@@ -75,14 +89,20 @@ Be clear about what an export is: an ordinary, unencrypted JPEG sitting
 outside the vault. That is the point of it, and it is also the moment the
 vault stops protecting that copy. Same trade as a screenshot — except a
 screenshot costs about nine tenths of the resolution, since a phone screen is
-roughly 1080 wide with the photo letterboxed inside it, against 3072 stored.
+roughly 1080 wide with the photo letterboxed inside it, against the photo's
+full resolution in the vault.
 
-What comes out is what is stored, not what went in: the long edge was capped
-at 3072px and the file re-encoded at quality 92 on import, and that is not
-reversible. Export hands over those stored bytes verbatim rather than
-decoding and recompressing, so it costs no further quality — there is a test
-asserting byte-for-byte equality across two exports precisely to keep it that
+What comes out is what went in. Photos are stored at their original
+resolution, and an upright JPEG keeps its own compressed data untouched, so a
+round trip through the vault and back out costs nothing at all. Export hands
+over the stored bytes verbatim rather than decoding and recompressing — a test
+asserts byte-for-byte equality across two exports precisely to keep it that
 way.
+
+Two exceptions, both costing a single JPEG generation and neither costing
+resolution: a photo that is not a JPEG, and a JPEG that needs rotating.
+Anything imported before this changed is still capped at 3072px; that is not
+reversible, and the cap applied to it when it was stored.
 
 **Auto-lock.** The key is dropped from memory when the app leaves the screen —
 no timer. The one exception is a two-minute grace window while the system photo
