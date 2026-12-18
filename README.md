@@ -3,7 +3,7 @@
 **Core Focus Productions** · Built for **Otto** — grunge guitar, Big Muff
 devotion, Smashing Pumpkins school.
 Twelfth plugin in the family / THE ORION PACK.
-Current version: **v0.3.0**. User manual: [Manual/index.html](Manual/index.html).
+Current version: **v0.5.0**. User manual: [Manual/index.html](Manual/index.html).
 Locked design: [SPEC.md](SPEC.md).
 
 A four-stage Big Muff Pi model into a vintage British stack — with the one
@@ -15,6 +15,37 @@ an EQ curve — it carries THE BOW's 72-resonator modal body (measured
 signature modes, the 2.3 kHz bridge hill) driven by the guitar itself:
 swell removes the pick, sustain holds the note like a stroke, rosin adds the
 friction layer, and SECTION fans the soloist out into desks.
+
+## v0.5.0 — Neon Dive, and the Sovtek Muff
+
+A new face, picked by Corey on 19 Dec 2026 out of eighteen built-and-rendered
+looks (all kept in `design/fable-pass-2026-12-17/`):
+
+- **NEON DIVE.** The panel is a dark brick wall; the title, THE MUFF and
+  THE BOW are bent out of neon tube (violet for the Bow, amber for the Muff);
+  the two sections are black-glass backboards on chrome standoffs; every
+  knob is a black puck with a neon ring and a neon pointer. Underneath it is
+  still the family: the glow arcs, a scale of dots that lights up to the
+  setting, amber for the fuzz half and violet for the strings.
+- **New layout.** THE MUFF and THE BOW each sit in their own panel, the Muff
+  knobs are bigger (four pedal knobs), GATE and OUTPUT become matching IN and
+  OUT rails at the two edges, and MORPH is dead centre under the glass (it was
+  5 px off), with FUZZ and STRINGS marking the two ends of its travel.
+- **MORPH's colour no longer washes out at the centre.** Amber to violet in a
+  straight RGB blend passes through a grey rose at 50 % (saturation 0.385);
+  MORPH now travels amber → ember → magenta → violet and stays saturated.
+- **PEDALS:** each pedal is outlined in its own neon tube — lit when it's on,
+  dead glass when it's off — and its knobs glow in the pedal's colour.
+- **The Sovtek Muff voicing** (built 8 Oct, unreleased until now). Otto's
+  own pedal is a Green Russian Big Muff. The Muff now defaults to a SOVTEK
+  voicing measured against a recording of his pedal through his rig: fatter
+  low-mids (+14 dB at 157-315 Hz against the clean amp, where the NYC model
+  gave +6) and a darker top (+9 dB at 2.5-5 kHz, NYC gave +22). The original
+  NYC voicing is still there as the `MUFF TYPE` parameter (host automation
+  only for now — no switch on the face yet). Bench T27/T28 hold both.
+
+Not yet heard by ear on this version: the face is new and the Sovtek voicing
+was signed off as an A/B render, not in a session.
 
 ## v0.4.0 — a real CLEAN channel, a tuner that works
 

@@ -25,6 +25,23 @@ namespace BowottoColours
     const juce::Colour text          { 0xffe6e6ea };
     const juce::Colour dimText       { 0xff8e8e97 };
     const juce::Colour gold          { 0xffc9a35c };   // star engraving
+    const juce::Colour steel         { 0xffcdd5e6 };   // utility (IN/OUT rails): not a tone colour
+
+    /** MORPH's colour: ember amber -> hot ember-rose -> violet, travelling
+        the short way round the hue wheel through red. A straight RGB blend of
+        amber and violet passes through #d88494 (sat 0.385) at the centre — the
+        hero knob going grey exactly at its detent. This holds saturation up
+        through the middle and lands exactly on both endpoints. */
+    inline juce::Colour morphBlend (float t) noexcept
+    {
+        t = juce::jlimit (0.0f, 1.0f, t);
+        const float h0 = amber.getHue(), h1 = violet.getHue() - 1.0f;   // go down through 0
+        float h = h0 + (h1 - h0) * t;
+        if (h < 0.0f) h += 1.0f;
+        const float bump = std::sin (t * juce::MathConstants<float>::pi);
+        const float s = amber.getSaturation() + (violet.getSaturation() - amber.getSaturation()) * t + 0.20f * bump;
+        return juce::Colour::fromHSV (h, juce::jmin (1.0f, s), 1.0f, 1.0f);
+    }
 
     // Per-pedal identity, PEDALS takeover panel: each stompbox gets its own
     // colour rather than sharing amber/violet with the amp/violin halves.
