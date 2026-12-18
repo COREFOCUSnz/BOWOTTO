@@ -10,7 +10,7 @@ name: Build THE BOWOTTO
 #   - No choco installs needed: cmake + MSVC are preinstalled.
 #   - The Windows .vst3 is a folder bundle -> zip it ourselves so the
 #     download extracts as "The Bowotto.vst3", not a bare "Contents".
-#   - The 23-test bench runs green on the Windows runner (proven in the
+#   - The DSP bench runs green on the Windows runner (proven in the
 #     probe) and exits non-zero on failure, so it gates every build.
 
 on:
@@ -36,7 +36,7 @@ jobs:
       - name: Build VST3 + test bench
         run: cmake --build build --config Release --target TheBowotto_VST3 BowottoTests --parallel
 
-      - name: Run the 23-test bench on Windows
+      - name: Run the full DSP bench on Windows
         run: build/Release/BowottoTests.exe
 
       - name: Zip the VST3 bundle
@@ -62,7 +62,7 @@ jobs:
       - name: Build
         run: cmake --build build --config Release --parallel 3
 
-      - name: Run the 23-test bench on macOS
+      - name: Run the full DSP bench on macOS
         run: build/BowottoTests
 
       - name: Zip AU + VST3
@@ -105,5 +105,5 @@ jobs:
             (`.component` -> `~/Library/Audio/Plug-Ins/Components`) and VST3
             (`.vst3` -> `~/Library/Audio/Plug-Ins/VST3`).
 
-            Both builds pass the full 23-test DSP bench on their own platform in CI.
+            Both builds pass the full DSP test bench on their own platform in CI.
             Changelog: see README.md.
