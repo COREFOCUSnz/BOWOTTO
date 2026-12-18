@@ -4,8 +4,10 @@
 Info.plists 0.5.0, x86_64+arm64, deployed VST3 byte-identical to the build,
 auval PASS, bench 33/33. v0.4.0 backed up to `Core Focus Plugins/Backups/`,
 source archived to `Archive/the-bowotto-v0.4.0-2026-12-19`. Committed on branch
-`neon-dive` and fast-forwarded into `main`. **Not pushed / not tagged** — the
-GitHub release for Otto's Windows build waits for Corey's go.
+`neon-dive` and fast-forwarded into `main`. **Pushed and tagged v0.5.0 on 19 Dec**
+— CI green on both platforms (DSP bench passed on the Windows runner), release
+published: https://github.com/COREFOCUSnz/BOWOTTO/releases/tag/v0.5.0 (Windows zip
+verified: extracts as `The Bowotto.vst3`, moduleinfo 0.5.0).
 
 - **Face: NEON DIVE**, Corey's pick from 18 built looks
   (`design/fable-pass-2026-12-17/`, renders + source + patch). Brick wall
@@ -27,7 +29,7 @@ GitHub release for Otto's Windows build waits for Corey's go.
   was that branch's disabled cab, not a real bug — T29 passes on main.
 
 OPEN: Corey/Otto ear pass on v0.5.0 (new face + Sovtek never heard in a
-session); push + tag for the Windows release; MUFF TYPE face switch?; cab IRs.
+session) and Otto's on his PC; MUFF TYPE face switch?; cab IRs.
 
 # Session state — 2026-12-07 (Otto's Twin IR: measured; A/B blocked on developer tools)
 
