@@ -1,3 +1,34 @@
+# Session state — 2026-12-19 (v0.5.0 RELEASED: Neon Dive + Sovtek Muff)
+
+**v0.5.0 deployed to Corey's Live (VST3 + AU, universal), verified:** both
+Info.plists 0.5.0, x86_64+arm64, deployed VST3 byte-identical to the build,
+auval PASS, bench 33/33. v0.4.0 backed up to `Core Focus Plugins/Backups/`,
+source archived to `Archive/the-bowotto-v0.4.0-2026-12-19`. Committed on branch
+`neon-dive` and fast-forwarded into `main`. **Not pushed / not tagged** — the
+GitHub release for Otto's Windows build waits for Corey's go.
+
+- **Face: NEON DIVE**, Corey's pick from 18 built looks
+  (`design/fable-pass-2026-12-17/`, renders + source + patch). Brick wall
+  (rendered once into the old `brushed` image slot), neon-tube title/headings,
+  black-glass panels on chrome standoffs, neon-ring knobs over the family glow
+  arcs and a lit dot scale. Restructured layout: MUFF/BOW panels, bigger Muff
+  knobs, IN/OUT rails for GATE/OUTPUT, MORPH centred with FUZZ/STRINGS labels.
+  MORPH colour = `BowottoColours::morphBlend` (amber->ember->magenta->violet,
+  never the grey RGB midpoint). PEDALS: each pedal outlined in its own neon,
+  lit on / dead glass off. Neon code lives in the `neon::` namespace at the top
+  of PluginEditor.cpp; standalone copy `design/neon-2026-12-19/neon.inc`.
+- **Sovtek Muff voicing** (built 8 Oct) ships as the default; NYC reachable
+  only via the `muffvoice` param (no face switch yet).
+- **Snapshot.cpp now deletes its target before writing.** FileOutputStream
+  appends; `Manual/bowotto-editor.png` had silently accumulated 5 PNGs since
+  v0.1.0 and every viewer showed the v0.1.0 face.
+- **Branch `wip/ir-compare` (parked 11 Dec, cab.prepare deliberately
+  disabled, DO NOT BUILD) is untouched.** Sarah's 16 Dec "T29 fails" report
+  was that branch's disabled cab, not a real bug — T29 passes on main.
+
+OPEN: Corey/Otto ear pass on v0.5.0 (new face + Sovtek never heard in a
+session); push + tag for the Windows release; MUFF TYPE face switch?; cab IRs.
+
 # Session state — 2026-12-07 (Otto's Twin IR: measured; A/B blocked on developer tools)
 
 **BLOCKED.** The Command Line Tools are gone from this Mac:

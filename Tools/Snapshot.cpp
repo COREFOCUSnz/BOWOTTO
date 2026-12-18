@@ -54,6 +54,10 @@ int main (int argc, char* argv[])
     editor->paintEntireComponent (g, true);
 
     juce::PNGImageFormat png;
+    // FileOutputStream opens at the END of an existing file. Without this the
+    // manual screenshot gathered one appended render per release (5 PNGs, the
+    // first — v0.1.0 — being the only one a viewer shows) until 19 Dec 2026.
+    out.deleteFile();
     juce::FileOutputStream stream (out);
     if (stream.failedToOpen() || ! png.writeImageToStream (image, stream))
     {
